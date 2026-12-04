@@ -1,0 +1,29 @@
+#include "core/Jitter.h"
+
+#include <windows.h>
+
+#include <cmath>
+
+void Jitter::Step(float strength, std::mt19937& rng) {
+    std::uniform_real_distribution<float> dist(-strength, strength);
+    const int tx = static_cast<int>(std::lround(dist(rng)));
+    const int ty = static_cast<int>(std::lround(dist(rng)));
+    Move(tx - x_, ty - y_);
+    x_ = tx;
+    y_ = ty;
+}
+
+void Jitter::Reset() {
+    Move(-x_, -y_);
+    x_ = y_ = 0;
+}
+
+void Jitter::Move(int dx, int dy) {
+    if (dx == 0 && dy == 0) return;
+    INPUT in{};
+    in.type       = INPUT_MOUSE;
+    in.mi.dx      = dx;
+    in.mi.dy      = dy;
+    in.mi.dwFlags = MOUSEEVENTF_MOVE;
+    SendInput(1, &in, sizeof(in));
+}
