@@ -82,6 +82,7 @@ external/             Third-party code. Do not modify.
 - Every pixel size in the UI goes through `S(x)` (DPI scaling). Colors come from `theme::`.
 - The window height follows the content: `gui::Render()` returns the height and `main.cpp` resizes the window.
 - One instance at a time (named mutex). Launching a second copy only focuses the first one.
+- `README.md` is for players: short, simple, no technical details. Update its feature list when a feature is added, changed or removed.
 
 ## ImGui 1.93 API notes
 
