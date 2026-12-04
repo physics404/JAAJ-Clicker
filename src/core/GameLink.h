@@ -2,6 +2,7 @@
 #include <windows.h>
 
 #include <optional>
+#include <string>
 
 #include "core/GameLinkChannel.h"
 
@@ -16,6 +17,7 @@ namespace gamelink {
     bool   Start();
     void   Stop();
     Status GetStatus();
+    void   Notify(const std::string& text);
 
     std::optional<GameState> LiveState(HWND minecraft);
 }

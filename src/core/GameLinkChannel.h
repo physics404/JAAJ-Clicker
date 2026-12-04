@@ -2,11 +2,14 @@
 #include <windows.h>
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
 namespace gamelink {
     enum class Status : uint32_t { Idle, Waiting, Active, Unsupported, InjectFailed };
+
+    inline constexpr size_t kNoticeSize = 128;
 
     struct Channel {
         std::atomic<uint32_t> noHitDelay;
@@ -20,6 +23,9 @@ namespace gamelink {
         std::atomic<int32_t>  heldItemId;
         std::atomic<uint32_t> lookingAtBlock;
         std::atomic<uint64_t> stateTick;
+
+        std::atomic<uint32_t> noticeSequence;
+        char                  notice[kNoticeSize];
     };
     static_assert(std::atomic<uint32_t>::is_always_lock_free && std::atomic<uint64_t>::is_always_lock_free);
 

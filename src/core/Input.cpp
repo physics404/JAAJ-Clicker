@@ -6,8 +6,11 @@
 #include <bitset>
 #include <cstdio>
 #include <iterator>
+#include <string>
 #include <thread>
 
+#include "core/GameLink.h"
+#include "core/Profiles.h"
 #include "core/State.h"
 #include "core/Target.h"
 
@@ -23,15 +26,42 @@ namespace {
     std::atomic<DWORD> g_lastHookTick{0};
     std::bitset<256>   g_keyDown;
 
+    constexpr char kNoticePrefix[] = "§9JAAJ §8» §f";
+
+    std::atomic<int>* KeyFor(BindTarget target) {
+        switch (target) {
+        case BindTarget::Left:    return &state::leftKey;
+        case BindTarget::Right:   return &state::rightKey;
+        case BindTarget::Profile: return &state::profileKey;
+        default:                  return nullptr;
+        }
+    }
+
     void Bind(BindTarget target, int vk) {
         state::binding = BindTarget::None;
-        if (vk == VK_ESCAPE) return;
+        std::atomic<int>* mine = KeyFor(target);
+        if (!mine || vk == VK_ESCAPE) return;
+        if (vk == VK_DELETE || vk == VK_BACK) { *mine = 0; return; }
 
-        std::atomic<int>& mine  = target == BindTarget::Left ? state::leftKey : state::rightKey;
-        std::atomic<int>& other = target == BindTarget::Left ? state::rightKey : state::leftKey;
-        if (vk == VK_DELETE || vk == VK_BACK) { mine = 0; return; }
-        mine = vk;
-        if (other == vk) other = 0;
+        for (BindTarget other : {BindTarget::Left, BindTarget::Right, BindTarget::Profile})
+            if (std::atomic<int>* key = KeyFor(other); key != mine && *key == vk) *key = 0;
+        *mine = vk;
+    }
+
+    void ToggleColumn(bool left) {
+        bool enabled = false;
+        state::UpdateSettings([&](Settings& s) {
+            bool& column = left ? s.leftEnabled : s.rightEnabled;
+            column  = !column;
+            enabled = column;
+        });
+        gamelink::Notify(std::string(kNoticePrefix) + (left ? "Left click " : "Right click ") +
+                         (enabled ? "§aON" : "§cOFF"));
+    }
+
+    void NextProfile() {
+        if (const auto name = profiles::ActivateNext())
+            gamelink::Notify(std::string(kNoticePrefix) + "Profile §b" + *name);
     }
 
     void OnKeyDown(int vk) {
@@ -43,12 +73,12 @@ namespace {
         const BindTarget target = state::binding;
         if (target != BindTarget::None) { Bind(target, vk); return; }
 
+        if (vk != state::leftKey && vk != state::rightKey && vk != state::profileKey) return;
         if (IsMinecraftMenuOpen()) return;
 
-        if (vk == state::leftKey)
-            state::UpdateSettings([](Settings& s) { s.leftEnabled = !s.leftEnabled; });
-        if (vk == state::rightKey)
-            state::UpdateSettings([](Settings& s) { s.rightEnabled = !s.rightEnabled; });
+        if (vk == state::leftKey)    ToggleColumn(true);
+        if (vk == state::rightKey)   ToggleColumn(false);
+        if (vk == state::profileKey) NextProfile();
     }
 
     void OnKeyUp(int vk) {

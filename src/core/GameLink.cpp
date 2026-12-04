@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <cwchar>
 #include <iterator>
 #include <map>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -24,6 +26,14 @@ namespace {
     HANDLE             g_mapping   = nullptr;
     gamelink::Channel* g_channel   = nullptr;
     std::wstring       g_payloadPath;
+
+    std::mutex         g_noticeMutex;
+    gamelink::Channel* g_noticeChannel = nullptr;
+
+    void SetNoticeChannel(gamelink::Channel* channel) {
+        std::lock_guard lock(g_noticeMutex);
+        g_noticeChannel = channel;
+    }
 
     void SetStatus(gamelink::Status status) {
         g_channel->status = static_cast<uint32_t>(status);
@@ -120,7 +130,7 @@ namespace {
         std::map<DWORD, ULONGLONG> lastAttempt;
 
         while (WaitForSingleObject(g_stopEvent, kPollMs) == WAIT_TIMEOUT) {
-            g_channel->noHitDelay = state::GetSettings().noHitDelay ? 1u : 0u;
+            g_channel->noHitDelay = 1;
             g_channel->heartbeat  = GetTickCount64();
 
             const std::vector<DWORD> pids = FindGameProcesses();
@@ -160,15 +170,17 @@ namespace gamelink {
         }
 
         g_channel->unload     = 0;
-        g_channel->noHitDelay = state::GetSettings().noHitDelay ? 1u : 0u;
+        g_channel->noHitDelay = 1;
         g_channel->heartbeat  = GetTickCount64();
         g_channel->stateTick  = 0;
         SetStatus(Status::Waiting);
+        SetNoticeChannel(g_channel);
         g_thread = std::thread(Run);
         return true;
     }
 
     void Stop() {
+        SetNoticeChannel(nullptr);
         if (g_thread.joinable()) {
             SetEvent(g_stopEvent);
             g_thread.join();
@@ -185,6 +197,20 @@ namespace gamelink {
 
     Status GetStatus() {
         return g_channel ? static_cast<Status>(g_channel->status.load()) : Status::Idle;
+    }
+
+    void Notify(const std::string& text) {
+        std::lock_guard lock(g_noticeMutex);
+        if (!g_noticeChannel) return;
+        Channel& channel = *g_noticeChannel;
+
+        const uint32_t sequence = channel.noticeSequence.load(std::memory_order_relaxed);
+        channel.noticeSequence.store(sequence + 1, std::memory_order_relaxed);
+        std::atomic_thread_fence(std::memory_order_release);
+        const size_t length = std::min(text.size(), kNoticeSize - 1);
+        std::memcpy(channel.notice, text.data(), length);
+        channel.notice[length] = '\0';
+        channel.noticeSequence.store(sequence + 2, std::memory_order_release);
     }
 
     std::optional<GameState> LiveState(HWND minecraft) {

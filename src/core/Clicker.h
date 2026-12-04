@@ -2,9 +2,11 @@
 #include <windows.h>
 
 #include <deque>
+#include <optional>
 #include <random>
 #include <thread>
 
+#include "core/Rhythm.h"
 #include "core/State.h"
 #include "core/Target.h"
 
@@ -20,10 +22,13 @@ public:
 
 private:
     void   Run();
+    bool   IsLeft() const { return button_ == MouseButton::Left; }
     bool   IsHeld() const;
+    bool   IsTesting() const;
     bool   ShouldClick(const Settings& s, const GameView& view) const;
     bool   HoldsForBlock(const Settings& s, const GameView& view) const;
-    double NextInterval(const Settings& s, std::mt19937& rng) const;
+    RhythmParams                ColumnRhythm(const Settings& s) const;
+    std::optional<RhythmParams> PlanClicks(const Settings& s, const GameView& view, bool testing) const;
     void   Post(HWND hwnd, bool down) const;
     void   PublishMeasuredCps(std::deque<double>& clicks) const;
 

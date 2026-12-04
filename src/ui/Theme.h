@@ -12,6 +12,7 @@ namespace theme {
     inline const ImVec4 kTextMuted   {0.506f, 0.584f, 0.729f, 1.00f};
     inline const ImVec4 kOn          {0.239f, 0.863f, 0.518f, 1.00f};
     inline const ImVec4 kOff         {1.000f, 0.353f, 0.416f, 1.00f};
+    inline const ImVec4 kCloseHover  {0.769f, 0.169f, 0.169f, 1.00f};
 
     ImFont* Apply(float dpiScale);
 }

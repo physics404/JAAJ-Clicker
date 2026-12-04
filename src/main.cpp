@@ -1,4 +1,5 @@
 #include <windows.h>
+#include <windowsx.h>
 #include <d3d11.h>
 #include <dwmapi.h>
 #include <timeapi.h>
@@ -82,6 +83,16 @@ namespace {
             return TRUE;
 
         switch (msg) {
+        case WM_NCCALCSIZE:
+            if (wp) return 0;
+            break;
+        case WM_NCHITTEST: {
+            POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+            ScreenToClient(hwnd, &pt);
+            return gui::IsDragArea(static_cast<float>(pt.x), static_cast<float>(pt.y)) ? HTCAPTION : HTCLIENT;
+        }
+        case WM_NCLBUTTONDBLCLK:
+            return 0;
         case WM_SIZE:
             if (wp != SIZE_MINIMIZED) {
                 g_resizeW = LOWORD(lp);
@@ -101,17 +112,19 @@ namespace {
     }
 
     void SetClientSize(HWND hwnd, int w, int h) {
-        RECT r{0, 0, w, h};
-        AdjustWindowRectExForDpi(&r, kWindowStyle, FALSE, 0, GetDpiForWindow(hwnd));
-        SetWindowPos(hwnd, nullptr, 0, 0, r.right - r.left, r.bottom - r.top,
-                     SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        SetWindowPos(hwnd, nullptr, 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
 
-    void StyleTitleBar(HWND hwnd) {
+    void StyleFrame(HWND hwnd) {
         const BOOL dark = TRUE;
-        DwmSetWindowAttribute(hwnd, 20, &dark, sizeof(dark));
-        const COLORREF caption = RGB(13, 19, 34);
-        DwmSetWindowAttribute(hwnd, 35, &caption, sizeof(caption));
+        DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+        const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_ROUND;
+        DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
+        const COLORREF border = RGB(35, 48, 77);
+        DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &border, sizeof(border));
+        const MARGINS shadow{0, 0, 1, 0};
+        DwmExtendFrameIntoClientArea(hwnd, &shadow);
+        SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
     }
 }
 
@@ -147,8 +160,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     int       clientH = static_cast<int>(std::lround(250 * scale));
     HWND hwnd = CreateWindowExW(0, kWindowClass, kWindowTitle, kWindowStyle, CW_USEDEFAULT, CW_USEDEFAULT,
                                 clientW, clientH, nullptr, nullptr, inst, nullptr);
+    StyleFrame(hwnd);
     SetClientSize(hwnd, clientW, clientH);
-    StyleTitleBar(hwnd);
 
     if (!CreateDevice(hwnd)) {
         MessageBoxW(hwnd, L"Failed to initialize Direct3D 11.", kWindowTitle, MB_ICONERROR);
@@ -162,7 +175,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     ImFont* bold = theme::Apply(scale);
     ImGui_ImplWin32_Init(hwnd);
     ImGui_ImplDX11_Init(g_device, g_context);
-    gui::Init(g_device, g_context, scale, bold);
+    gui::Init(hwnd, g_device, g_context, scale, bold);
 
     if (!input::Start())
         MessageBoxW(hwnd, L"Failed to install the keyboard/mouse hooks.", kWindowTitle, MB_ICONWARNING);

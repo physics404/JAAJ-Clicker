@@ -35,16 +35,18 @@ namespace {
         const char* stackItem;
         const char* itemIdMethod;
         const char* hitType;
+        const char* ingameGui;
+        const char* showOverlayMethod;
     };
 
     constexpr GameNames kKnownNames[] = {
         {"net.minecraft.client.Minecraft", "net.minecraft.client.gui.inventory.GuiContainer", "field_71432_P",
          "field_71429_W", "field_71439_g", "field_71462_r", "field_71476_x", "field_71071_by", "field_70461_c",
-         "field_70462_a", "field_151002_e", "func_150891_b", "field_72313_a"},
+         "field_70462_a", "field_151002_e", "func_150891_b", "field_72313_a", "field_71456_v", "func_110326_a"},
         {"net.minecraft.client.Minecraft", "net.minecraft.client.gui.inventory.GuiContainer", "theMinecraft",
          "leftClickCounter", "thePlayer", "currentScreen", "objectMouseOver", "inventory", "currentItem",
-         "mainInventory", "item", "getIdFromItem", "typeOfHit"},
-        {"ave", "ayl", "S", "ag", "h", "m", "s", "bi", "c", "a", "d", "b", "a"},
+         "mainInventory", "item", "getIdFromItem", "typeOfHit", "ingameGUI", "setRecordPlaying"},
+        {"ave", "ayl", "S", "ag", "h", "m", "s", "bi", "c", "a", "d", "b", "a", "q", "a"},
     };
 
     HMODULE g_module = nullptr;
@@ -120,7 +122,56 @@ namespace {
             }
             if (channel_.noHitDelay) ClearMissDelay();
             if (OwnsForegroundWindow()) PublishGameState();
+            ShowPendingNotice();
             env_->PopLocalFrame(nullptr);
+        }
+
+        void ShowPendingNotice() {
+            const uint32_t sequence = channel_.noticeSequence.load(std::memory_order_acquire);
+            if (sequence == noticeSeen_ || (sequence & 1u)) return;
+
+            char text[gamelink::kNoticeSize];
+            std::memcpy(text, channel_.notice, sizeof(text));
+            std::atomic_thread_fence(std::memory_order_acquire);
+            if (channel_.noticeSequence.load(std::memory_order_relaxed) != sequence) return;
+            noticeSeen_ = sequence;
+            text[sizeof(text) - 1] = '\0';
+            if (OwnsForegroundWindow()) ShowOverlay(text);
+        }
+
+        void ShowOverlay(const char* text) {
+            jobject gui = ReadObject(minecraft_, ingameGui_, names_->ingameGui);
+            if (!gui || !ResolvedOverlayMethod(gui)) return;
+            jstring message = env_->NewStringUTF(text);
+            if (Failed(env_) || !message) return;
+            env_->CallVoidMethod(gui, overlayMethod_, message, JNI_FALSE);
+            Failed(env_);
+        }
+
+        bool ResolvedOverlayMethod(jobject gui) {
+            if (overlayMethod_ || overlayMissing_) return overlayMethod_ != nullptr;
+            overlayMissing_ = true;
+
+            jclass stringClass  = env_->FindClass("java/lang/String");
+            jclass booleanClass = env_->FindClass("java/lang/Boolean");
+            if (Failed(env_) || !stringClass || !booleanClass) return false;
+            const jfieldID primitiveType = env_->GetStaticFieldID(booleanClass, "TYPE", "Ljava/lang/Class;");
+            jobject booleanType = primitiveType ? env_->GetStaticObjectField(booleanClass, primitiveType) : nullptr;
+            jstring name        = env_->NewStringUTF(names_->showOverlayMethod);
+            jobjectArray parameters = env_->NewObjectArray(2, classClass_, nullptr);
+            if (Failed(env_) || !booleanType || !name || !parameters) return false;
+            env_->SetObjectArrayElement(parameters, 0, stringClass);
+            env_->SetObjectArrayElement(parameters, 1, booleanType);
+            if (Failed(env_)) return false;
+
+            for (jclass cls = env_->GetObjectClass(gui); cls; cls = env_->GetSuperclass(cls)) {
+                jobject method = env_->CallObjectMethod(cls, getDeclaredMethod_, name, parameters);
+                if (Failed(env_) || !method) continue;
+                overlayMethod_  = env_->FromReflectedMethod(method);
+                overlayMissing_ = !overlayMethod_;
+                break;
+            }
+            return overlayMethod_ != nullptr;
         }
 
         void ClearMissDelay() {
@@ -335,8 +386,9 @@ namespace {
 
                 minecraft_ = env_->NewGlobalRef(minecraft);
                 if (!minecraft_) return Resolve::Retry;
-                names_     = &names;
-                missDelay_ = missDelay;
+                names_      = &names;
+                noticeSeen_ = channel_.noticeSequence.load(std::memory_order_acquire) & ~1u;
+                missDelay_  = missDelay;
                 player_    = player;
                 screen_    = screen;
                 mouseOver_ = mouseOver;
@@ -370,6 +422,10 @@ namespace {
         LazyField          mainInventory_;
         LazyField          stackItem_;
         LazyField          hitType_;
+        LazyField          ingameGui_;
+        jmethodID          overlayMethod_        = nullptr;
+        bool               overlayMissing_       = false;
+        uint32_t           noticeSeen_           = 0;
         bool               unsupported_          = false;
     };
 

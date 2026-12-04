@@ -1,0 +1,131 @@
+#include "core/Profiles.h"
+
+#include <algorithm>
+#include <cctype>
+#include <mutex>
+
+namespace {
+    std::mutex                     g_mutex;
+    std::vector<profiles::Profile> g_profiles;
+    int                            g_active   = profiles::kNone;
+    uint32_t                       g_revision = 0;
+
+    bool IsValid(int index) {
+        return index >= 0 && index < static_cast<int>(g_profiles.size());
+    }
+
+    bool SameName(const std::string& a, const std::string& b) {
+        return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](char x, char y) {
+            return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y));
+        });
+    }
+
+    profiles::NameError CheckName(const std::string& name, int except) {
+        if (name.empty()) return profiles::NameError::Empty;
+        for (int i = 0; i < static_cast<int>(g_profiles.size()); ++i)
+            if (i != except && SameName(g_profiles[i].name, name)) return profiles::NameError::Taken;
+        return profiles::NameError::None;
+    }
+
+    void StoreLiveSettings() {
+        if (IsValid(g_active)) g_profiles[g_active].settings = state::GetSettings();
+    }
+
+    void SwitchTo(int index) {
+        StoreLiveSettings();
+        g_active = index;
+        ++g_revision;
+        state::SetSettings(g_profiles[index].settings);
+    }
+}
+
+namespace profiles {
+    std::string CleanName(const std::string& name) {
+        std::string clean;
+        for (char c : name)
+            if (c >= 0x20 && c <= 0x7E) clean += c;
+        const size_t first = clean.find_first_not_of(' ');
+        if (first == std::string::npos) return {};
+        clean = clean.substr(first, clean.find_last_not_of(' ') - first + 1);
+        if (clean.size() > kMaxNameLength) clean.resize(kMaxNameLength);
+        return clean;
+    }
+
+    std::vector<std::string> Names() {
+        std::lock_guard lock(g_mutex);
+        std::vector<std::string> names;
+        for (const Profile& p : g_profiles) names.push_back(p.name);
+        return names;
+    }
+
+    int ActiveIndex() {
+        std::lock_guard lock(g_mutex);
+        return g_active;
+    }
+
+    uint32_t Revision() {
+        std::lock_guard lock(g_mutex);
+        return g_revision;
+    }
+
+    NameError Create(const std::string& name) {
+        const std::string clean = CleanName(name);
+        std::lock_guard lock(g_mutex);
+        if (static_cast<int>(g_profiles.size()) >= kMaxProfiles) return NameError::TooMany;
+        if (const NameError error = CheckName(clean, kNone); error != NameError::None) return error;
+        StoreLiveSettings();
+        g_profiles.push_back({clean, state::GetSettings()});
+        g_active = static_cast<int>(g_profiles.size()) - 1;
+        ++g_revision;
+        return NameError::None;
+    }
+
+    NameError Rename(int index, const std::string& name) {
+        const std::string clean = CleanName(name);
+        std::lock_guard lock(g_mutex);
+        if (!IsValid(index)) return NameError::Empty;
+        if (const NameError error = CheckName(clean, index); error != NameError::None) return error;
+        g_profiles[index].name = clean;
+        ++g_revision;
+        return NameError::None;
+    }
+
+    void Remove(int index) {
+        std::lock_guard lock(g_mutex);
+        if (!IsValid(index)) return;
+        g_profiles.erase(g_profiles.begin() + index);
+        ++g_revision;
+        if (g_active > index) --g_active;
+        if (g_active != index) return;
+
+        g_active = kNone;
+        if (!g_profiles.empty()) SwitchTo(std::min(index, static_cast<int>(g_profiles.size()) - 1));
+    }
+
+    void Activate(int index) {
+        std::lock_guard lock(g_mutex);
+        if (index != g_active && IsValid(index)) SwitchTo(index);
+    }
+
+    std::optional<std::string> ActivateNext() {
+        std::lock_guard lock(g_mutex);
+        if (g_profiles.empty()) return std::nullopt;
+        SwitchTo(IsValid(g_active) ? (g_active + 1) % static_cast<int>(g_profiles.size()) : 0);
+        return g_profiles[g_active].name;
+    }
+
+    void Replace(std::vector<Profile> list, int active) {
+        std::lock_guard lock(g_mutex);
+        g_profiles = std::move(list);
+        g_active   = kNone;
+        if (!g_profiles.empty()) SwitchTo(IsValid(active) ? active : 0);
+        ++g_revision;
+    }
+
+    std::vector<Profile> Snapshot(int& active) {
+        std::lock_guard lock(g_mutex);
+        StoreLiveSettings();
+        active = g_active;
+        return g_profiles;
+    }
+}
