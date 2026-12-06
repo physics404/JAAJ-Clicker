@@ -6,7 +6,7 @@
 
 # JAAJ Clicker
 
-Un autoclicker pour Minecraft 1.8.9, fait pour le serveur **Pit Classic**, qui autorise les autoclickers et les correctifs du hit delay.
+Un autoclicker pour Minecraft 1.8.9.
 
 C'est un seul `.exe` pour Windows. Il n'y a rien à installer et aucun mod à ajouter à ton launcher.
 
@@ -62,7 +62,7 @@ Le programme est créé dans `build/Release/JAAJ Clicker.exe`.
 
 - No Hit Delay, Inventaire, Objets, Casser les blocs, les déclencheurs des spikes et les Stats de combat ont besoin d'une petite DLL chargée dans le jeu. Le clicker la charge tout seul. Ton antivirus peut afficher un avertissement.
 - Après une mise à jour du clicker, relance Minecraft pour que le jeu charge la nouvelle DLL.
-- Compatible : Minecraft 1.8.9 vanilla, OptiFine et Forge, avec Java 64 bits. Les clients comme Lunar ou Badlion ne sont pas compatibles.
+- Compatible : Minecraft 1.8.9 vanilla, OptiFine et Forge, avec Java 64 bits.
 - Utilise-le seulement sur les serveurs qui autorisent les autoclickers.
 
 ## Licence
