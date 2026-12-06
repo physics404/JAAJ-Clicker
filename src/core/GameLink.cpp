@@ -2,11 +2,9 @@
 
 #include <algorithm>
 #include <cstdio>
-#include <cstring>
 #include <cwchar>
 #include <iterator>
 #include <map>
-#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -26,14 +24,6 @@ namespace {
     HANDLE             g_mapping   = nullptr;
     gamelink::Channel* g_channel   = nullptr;
     std::wstring       g_payloadPath;
-
-    std::mutex         g_noticeMutex;
-    gamelink::Channel* g_noticeChannel = nullptr;
-
-    void SetNoticeChannel(gamelink::Channel* channel) {
-        std::lock_guard lock(g_noticeMutex);
-        g_noticeChannel = channel;
-    }
 
     void SetStatus(gamelink::Status status) {
         g_channel->status = static_cast<uint32_t>(status);
@@ -174,13 +164,11 @@ namespace gamelink {
         g_channel->heartbeat  = GetTickCount64();
         g_channel->stateTick  = 0;
         SetStatus(Status::Waiting);
-        SetNoticeChannel(g_channel);
         g_thread = std::thread(Run);
         return true;
     }
 
     void Stop() {
-        SetNoticeChannel(nullptr);
         if (g_thread.joinable()) {
             SetEvent(g_stopEvent);
             g_thread.join();
@@ -199,20 +187,6 @@ namespace gamelink {
         return g_channel ? static_cast<Status>(g_channel->status.load()) : Status::Idle;
     }
 
-    void Notify(const std::string& text) {
-        std::lock_guard lock(g_noticeMutex);
-        if (!g_noticeChannel) return;
-        Channel& channel = *g_noticeChannel;
-
-        const uint32_t sequence = channel.noticeSequence.load(std::memory_order_relaxed);
-        channel.noticeSequence.store(sequence + 1, std::memory_order_relaxed);
-        std::atomic_thread_fence(std::memory_order_release);
-        const size_t length = std::min(text.size(), kNoticeSize - 1);
-        std::memcpy(channel.notice, text.data(), length);
-        channel.notice[length] = '\0';
-        channel.noticeSequence.store(sequence + 2, std::memory_order_release);
-    }
-
     std::optional<GameState> LiveState(HWND minecraft) {
         if (!g_channel || !minecraft) return std::nullopt;
         DWORD pid = 0;
@@ -220,7 +194,17 @@ namespace gamelink {
         if (pid == 0 || g_channel->gamePid != pid) return std::nullopt;
         const ULONGLONG updated = g_channel->stateTick;
         if (GetTickCount64() - updated > kStateFreshMs) return std::nullopt;
-        return GameState{g_channel->inMenu != 0, g_channel->inContainer != 0, g_channel->heldItemId,
-                         g_channel->lookingAtBlock != 0};
+        GameState state{};
+        state.inMenu          = g_channel->inMenu != 0;
+        state.inContainer     = g_channel->inContainer != 0;
+        state.heldItemId      = g_channel->heldItemId;
+        state.lookingAtBlock  = g_channel->lookingAtBlock != 0;
+        state.lookingAtPlayer = g_channel->lookingAtPlayer != 0;
+        state.targetHurts     = g_channel->targetHurts.load(std::memory_order_acquire);
+        state.targetHurtAtMs  = static_cast<double>(g_channel->targetHurtAtUs) / 1000.0;
+        state.targetId        = g_channel->targetId;
+        state.selfHurts       = g_channel->selfHurts.load(std::memory_order_acquire);
+        state.selfHurtAtMs    = static_cast<double>(g_channel->selfHurtAtUs) / 1000.0;
+        return state;
     }
 }

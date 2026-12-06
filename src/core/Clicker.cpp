@@ -3,8 +3,10 @@
 #include <algorithm>
 #include <deque>
 
+#include "core/FightTracker.h"
 #include "core/Items.h"
 #include "core/Jitter.h"
+#include "core/Simulation.h"
 #include "core/Target.h"
 #include "core/Timer.h"
 
@@ -13,14 +15,6 @@ namespace {
     constexpr double kSliceMs       = 5.0;
     constexpr double kResumeGraceMs = 250.0;
     constexpr double kCpsWindowMs   = 1000.0;
-
-    double Fraction(float percent) {
-        return std::clamp(static_cast<double>(percent) / 100.0, 0.0, 1.0);
-    }
-
-    RhythmParams Steady(float minCps, float maxCps, float humanize) {
-        return {std::min(minCps, maxCps), std::max(minCps, maxCps), Fraction(humanize), 0.0};
-    }
 }
 
 void Clicker::Start() {
@@ -59,22 +53,13 @@ bool Clicker::HoldsForBlock(const Settings& s, const GameView& view) const {
     return IsLeft() && s.allowBreakingBlocks && view.lookingAtBlock;
 }
 
-RhythmParams Clicker::ColumnRhythm(const Settings& s) const {
-    if (IsLeft()) {
-        RhythmParams p = Steady(s.leftMinCps, s.leftMaxCps, s.leftHumanize);
-        if (s.leftSpikes) p.spikes = Fraction(s.leftSpikeStrength);
-        return p;
-    }
-    return Steady(s.rightMinCps, s.rightMaxCps, s.rightHumanize);
-}
-
 std::optional<RhythmParams> Clicker::PlanClicks(const Settings& s, const GameView& view, bool testing) const {
-    if (testing) return ColumnRhythm(s);
+    if (testing) return ColumnParams(s, IsLeft());
     if (!ShouldClick(s, view)) return std::nullopt;
 
-    if (IsLeft() && !view.inGame) return Steady(s.inventoryMinCps, s.inventoryMaxCps, s.leftHumanize);
-    if (!IsLeft() && items::IsFishingRod(view.heldItemId)) return Steady(s.rodMinCps, s.rodMaxCps, s.rightHumanize);
-    return ColumnRhythm(s);
+    if (IsLeft() && !view.inGame) return RangeParams(s.inventoryMinCps, s.inventoryMaxCps);
+    if (!IsLeft() && items::IsFishingRod(view.heldItemId)) return RangeParams(s.rodMinCps, s.rodMaxCps);
+    return ColumnParams(s, IsLeft());
 }
 
 void Clicker::Post(HWND hwnd, bool down) const {
@@ -102,23 +87,36 @@ void Clicker::PublishMeasuredCps(std::deque<double>& clicks) const {
 void Clicker::Run() {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
 
-    PreciseTimer       timer;
-    std::mt19937       rng{std::random_device{}()};
-    Rhythm             rhythm;
-    Jitter             jitter;
-    std::deque<double> recentClicks;
-    bool               clicking  = false;
-    bool               holding   = false;
-    double             next      = 0.0;
-    double             stoppedAt = -1e9;
+    PreciseTimer                  timer;
+    std::mt19937                  rng{std::random_device{}()};
+    Rhythm                        rhythm;
+    Jitter                        jitter;
+    std::optional<FightTracker>   tracker;
+    std::optional<FightSimulator> simulator;
+    std::deque<double>            recentClicks;
+    bool                          clicking  = false;
+    bool                          holding   = false;
+    bool                          gapSpike  = false;
+    double                        next      = 0.0;
+    double                        stoppedAt = -1e9;
+    if (IsLeft()) tracker.emplace();
 
     while (state::running) {
         PublishMeasuredCps(recentClicks);
         const Settings s       = state::GetSettings();
         const bool     testing = IsTesting();
-        HWND           hwnd    = testing ? nullptr : GetMinecraftWindow();
-        const GameView view    = hwnd ? ObserveGame(hwnd) : GameView{};
+        const double   latency = tracker ? tracker->LatencyMs() : 0.0;
+        if (!testing) simulator.reset();
+        else if (!simulator) simulator.emplace(latency, rng());
+
+        HWND           hwnd   = testing ? nullptr : GetMinecraftWindow();
+        const GameView view   = hwnd ? ObserveGame(hwnd) : GameView{};
+        CombatView     combat = view.combat;
+        if (simulator) simulator->Update(NowMs(), combat);
+        else if (tracker) tracker->Observe(combat, NowMs());
+
         const std::optional<RhythmParams> plan = (testing || hwnd) ? PlanClicks(s, view, testing) : std::nullopt;
+        rhythm.Observe(plan ? *plan : ColumnParams(s, IsLeft()), combat, NowMs(), latency, plan.has_value(), rng);
 
         if (!plan) {
             holding = false;
@@ -149,11 +147,18 @@ void Clicker::Run() {
         if (!clicking) {
             clicking = true;
             const double now = NowMs();
-            next = now - stoppedAt < kResumeGraceMs ? std::max(next, now) : now + rhythm.NextInterval(*plan, rng);
+            if (now - stoppedAt < kResumeGraceMs) {
+                next = std::max(next, now);
+            } else {
+                const Beat first = rhythm.Next(*plan, now, rng);
+                next     = now + first.intervalMs;
+                gapSpike = first.spike;
+            }
             continue;
         }
 
         const double now = NowMs();
+        next = std::max(now, rhythm.PullForward(next));
         if (now < next) {
             timer.SleepUntil(std::min(next, now + kSliceMs));
             continue;
@@ -162,16 +167,22 @@ void Clicker::Run() {
         if (!testing && IsLeft() && s.jitter && view.inGame)
             jitter.Step(s.jitterStrength, rng);
 
-        const double interval = rhythm.NextInterval(*plan, rng);
-        const double hold     = interval * rhythm.HoldRatio(*plan, rng);
+        const Beat   beat = rhythm.Next(*plan, next, rng);
+        const double hold = beat.intervalMs * rhythm.HoldRatio(rng);
         if (!testing) Post(hwnd, true);
         const double pressedAt = NowMs();
         recentClicks.push_back(pressedAt);
-        state::RecordClick(IsLeft(), pressedAt);
+        state::RecordClick(IsLeft(), {pressedAt, gapSpike});
+        if (simulator) {
+            if (simulator->OnClick(pressedAt) && IsLeft()) state::RecordHit(pressedAt);
+        } else if (tracker) {
+            tracker->OnClick(combat, pressedAt);
+        }
+        gapSpike = beat.spike;
         timer.SleepUntil(next + hold);
         if (!testing) Post(hwnd, false);
 
-        next += interval;
+        next += beat.intervalMs;
         if (next < NowMs()) next = NowMs();
     }
 }

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <mutex>
+#include <string>
 
 namespace {
     std::mutex                     g_mutex;
@@ -29,6 +30,19 @@ namespace {
 
     void StoreLiveSettings() {
         if (IsValid(g_active)) g_profiles[g_active].settings = state::GetSettings();
+    }
+
+    std::string UniqueNameLocked(const std::string& base) {
+        const auto taken = [](const std::string& name) {
+            return std::any_of(g_profiles.begin(), g_profiles.end(),
+                               [&](const profiles::Profile& p) { return SameName(p.name, name); });
+        };
+        if (!taken(base)) return base;
+        for (int i = 2;; ++i) {
+            const std::string suffix = " " + std::to_string(i);
+            const std::string name   = base.substr(0, profiles::kMaxNameLength - suffix.size()) + suffix;
+            if (!taken(name)) return name;
+        }
     }
 
     void SwitchTo(int index) {
@@ -78,6 +92,23 @@ namespace profiles {
         g_active = static_cast<int>(g_profiles.size()) - 1;
         ++g_revision;
         return NameError::None;
+    }
+
+    std::string UniqueName(const std::string& base) {
+        const std::string clean = CleanName(base);
+        std::lock_guard lock(g_mutex);
+        return UniqueNameLocked(clean.empty() ? "Profile" : clean);
+    }
+
+    int Add(const std::string& name, const Settings& settings) {
+        const std::string clean = CleanName(name);
+        std::lock_guard lock(g_mutex);
+        if (static_cast<int>(g_profiles.size()) >= kMaxProfiles) return kNone;
+        g_profiles.push_back({UniqueNameLocked(clean.empty() ? "Imported" : clean), settings});
+        const int index = static_cast<int>(g_profiles.size()) - 1;
+        ++g_revision;
+        if (g_active == kNone) SwitchTo(index);
+        return index;
     }
 
     NameError Rename(int index, const std::string& name) {

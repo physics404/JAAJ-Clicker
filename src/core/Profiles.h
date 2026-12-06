@@ -24,6 +24,7 @@ namespace profiles {
 
     NameError                  Create(const std::string& name);
     NameError                  Rename(int index, const std::string& name);
+    int                        Add(const std::string& name, const Settings& settings);
     void                       Remove(int index);
     void                       Activate(int index);
     std::optional<std::string> ActivateNext();
@@ -32,4 +33,5 @@ namespace profiles {
     std::vector<Profile> Snapshot(int& active);
 
     std::string CleanName(const std::string& name);
+    std::string UniqueName(const std::string& base);
 }

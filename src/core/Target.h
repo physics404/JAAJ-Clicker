@@ -1,14 +1,16 @@
 #pragma once
 #include <windows.h>
 
+#include "core/Combat.h"
 #include "core/GameLinkChannel.h"
 
 struct GameView {
-    bool inGame         = false;
-    bool inContainer    = false;
-    bool lookingAtBlock = false;
-    int  heldItemId     = gamelink::kUnknownItem;
-    bool live           = false;
+    bool       inGame         = false;
+    bool       inContainer    = false;
+    bool       lookingAtBlock = false;
+    int        heldItemId     = gamelink::kUnknownItem;
+    bool       live           = false;
+    CombatView combat;
 };
 
 HWND GetMinecraftWindow();

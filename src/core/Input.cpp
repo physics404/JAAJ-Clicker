@@ -9,7 +9,6 @@
 #include <string>
 #include <thread>
 
-#include "core/GameLink.h"
 #include "core/Profiles.h"
 #include "core/State.h"
 #include "core/Target.h"
@@ -26,8 +25,6 @@ namespace {
     std::atomic<DWORD> g_lastHookTick{0};
     std::bitset<256>   g_keyDown;
 
-    constexpr char kNoticePrefix[] = "§9JAAJ §8» §f";
-
     std::atomic<int>* KeyFor(BindTarget target) {
         switch (target) {
         case BindTarget::Left:    return &state::leftKey;
@@ -38,30 +35,29 @@ namespace {
     }
 
     void Bind(BindTarget target, int vk) {
-        state::binding = BindTarget::None;
         std::atomic<int>* mine = KeyFor(target);
-        if (!mine || vk == VK_ESCAPE) return;
-        if (vk == VK_DELETE || vk == VK_BACK) { *mine = 0; return; }
+        if (!mine || vk == VK_ESCAPE) { state::binding = BindTarget::None; return; }
+        if (vk == VK_DELETE || vk == VK_BACK) { *mine = 0; state::binding = BindTarget::None; return; }
 
-        for (BindTarget other : {BindTarget::Left, BindTarget::Right, BindTarget::Profile})
-            if (std::atomic<int>* key = KeyFor(other); key != mine && *key == vk) *key = 0;
-        *mine = vk;
+        for (BindTarget other : {BindTarget::Left, BindTarget::Right, BindTarget::Profile}) {
+            if (std::atomic<int>* key = KeyFor(other); key != mine && *key == vk) {
+                state::bindRejected = other;
+                return;
+            }
+        }
+        *mine          = vk;
+        state::binding = BindTarget::None;
     }
 
     void ToggleColumn(bool left) {
-        bool enabled = false;
-        state::UpdateSettings([&](Settings& s) {
+        state::UpdateSettings([left](Settings& s) {
             bool& column = left ? s.leftEnabled : s.rightEnabled;
-            column  = !column;
-            enabled = column;
+            column = !column;
         });
-        gamelink::Notify(std::string(kNoticePrefix) + (left ? "Left click " : "Right click ") +
-                         (enabled ? "§aON" : "§cOFF"));
     }
 
     void NextProfile() {
-        if (const auto name = profiles::ActivateNext())
-            gamelink::Notify(std::string(kNoticePrefix) + "Profile §b" + *name);
+        profiles::ActivateNext();
     }
 
     void OnKeyDown(int vk) {

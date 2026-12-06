@@ -9,9 +9,13 @@ namespace {
     std::mutex g_mutex;
     Settings   g_settings;
 
-    std::mutex         g_traceMutex;
-    std::deque<double> g_leftTrace;
-    std::deque<double> g_rightTrace;
+    std::mutex            g_traceMutex;
+    std::deque<ClickMark> g_leftTrace;
+    std::deque<ClickMark> g_rightTrace;
+    std::deque<double>    g_hitTrace;
+
+    std::mutex g_fightMutex;
+    FightStats g_fightStats;
 }
 
 namespace state {
@@ -20,11 +24,14 @@ namespace state {
     std::atomic<int>        rightKey{0};
     std::atomic<int>        profileKey{0};
     std::atomic<BindTarget> binding{BindTarget::None};
+    std::atomic<BindTarget> bindRejected{BindTarget::None};
     std::atomic<TestTarget> testing{TestTarget::None};
     std::atomic<bool>       leftHeld{false};
     std::atomic<bool>       rightHeld{false};
     std::atomic<float>      leftMeasuredCps{0.0f};
     std::atomic<float>      rightMeasuredCps{0.0f};
+    std::atomic<bool>       fightStatsReset{false};
+    std::atomic<Language>   language{Language::English};
 
     Settings GetSettings() {
         std::lock_guard lock(g_mutex);
@@ -41,16 +48,37 @@ namespace state {
         fn(g_settings);
     }
 
-    void RecordClick(bool left, double timeMs) {
-        std::lock_guard     lock(g_traceMutex);
-        std::deque<double>& trace = left ? g_leftTrace : g_rightTrace;
-        trace.push_back(timeMs);
+    void RecordClick(bool left, ClickMark click) {
+        std::lock_guard        lock(g_traceMutex);
+        std::deque<ClickMark>& trace = left ? g_leftTrace : g_rightTrace;
+        trace.push_back(click);
         while (trace.size() > kTraceSize) trace.pop_front();
     }
 
-    std::vector<double> RecentClicks(bool left) {
-        std::lock_guard           lock(g_traceMutex);
-        const std::deque<double>& trace = left ? g_leftTrace : g_rightTrace;
+    std::vector<ClickMark> RecentClicks(bool left) {
+        std::lock_guard              lock(g_traceMutex);
+        const std::deque<ClickMark>& trace = left ? g_leftTrace : g_rightTrace;
         return {trace.begin(), trace.end()};
+    }
+
+    void RecordHit(double timeMs) {
+        std::lock_guard lock(g_traceMutex);
+        g_hitTrace.push_back(timeMs);
+        while (g_hitTrace.size() > kTraceSize) g_hitTrace.pop_front();
+    }
+
+    std::vector<double> RecentHits() {
+        std::lock_guard lock(g_traceMutex);
+        return {g_hitTrace.begin(), g_hitTrace.end()};
+    }
+
+    FightStats GetFightStats() {
+        std::lock_guard lock(g_fightMutex);
+        return g_fightStats;
+    }
+
+    void SetFightStats(const FightStats& stats) {
+        std::lock_guard lock(g_fightMutex);
+        g_fightStats = stats;
     }
 }

@@ -25,7 +25,8 @@ namespace {
     constexpr wchar_t kWindowClass[] = L"JAAJClickerWindow";
     constexpr wchar_t kWindowTitle[] = L"JAAJ Clicker";
     constexpr DWORD   kWindowStyle   = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-    constexpr int     kClientWidth   = 640;
+    constexpr int     kClientWidth   = 760;
+    constexpr int     kClientHeight  = 620;
 
     ID3D11Device*           g_device    = nullptr;
     ID3D11DeviceContext*    g_context   = nullptr;
@@ -120,7 +121,7 @@ namespace {
         DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
         const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_ROUND;
         DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
-        const COLORREF border = RGB(35, 48, 77);
+        const COLORREF border = RGB(30, 33, 43);
         DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &border, sizeof(border));
         const MARGINS shadow{0, 0, 1, 0};
         DwmExtendFrameIntoClientArea(hwnd, &shadow);
@@ -157,7 +158,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     RegisterClassExW(&wc);
 
     const int clientW = static_cast<int>(std::lround(kClientWidth * scale));
-    int       clientH = static_cast<int>(std::lround(250 * scale));
+    const int clientH = static_cast<int>(std::lround(kClientHeight * scale));
     HWND hwnd = CreateWindowExW(0, kWindowClass, kWindowTitle, kWindowStyle, CW_USEDEFAULT, CW_USEDEFAULT,
                                 clientW, clientH, nullptr, nullptr, inst, nullptr);
     StyleFrame(hwnd);
@@ -172,10 +173,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGui::GetIO().IniFilename = nullptr;
-    ImFont* bold = theme::Apply(scale);
+    const theme::Fonts fonts = theme::Apply(scale);
     ImGui_ImplWin32_Init(hwnd);
     ImGui_ImplDX11_Init(g_device, g_context);
-    gui::Init(hwnd, g_device, g_context, scale, bold);
+    gui::Init(hwnd, g_device, g_context, scale, fonts);
 
     if (!input::Start())
         MessageBoxW(hwnd, L"Failed to install the keyboard/mouse hooks.", kWindowTitle, MB_ICONWARNING);
@@ -188,7 +189,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     ShowWindow(hwnd, SW_SHOWDEFAULT);
     UpdateWindow(hwnd);
 
-    const ImVec4 bg = theme::kBackground;
+    const ImVec4 bg = theme::kPage;
     const float  clear[4] = {bg.x, bg.y, bg.z, bg.w};
 
     for (bool done = false; !done;) {
@@ -216,7 +217,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         ImGui_ImplDX11_NewFrame();
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
-        const int wantedH = static_cast<int>(std::ceil(gui::Render()));
+        gui::Render();
         ImGui::Render();
 
         g_context->OMSetRenderTargets(1, &g_rtv, nullptr);
@@ -225,11 +226,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
 
         const HRESULT hr = g_swapChain->Present(1, 0);
         g_occluded = (hr == DXGI_STATUS_OCCLUDED);
-
-        if (wantedH > 0 && wantedH != clientH) {
-            clientH = wantedH;
-            SetClientSize(hwnd, clientW, clientH);
-        }
     }
 
     state::running = false;

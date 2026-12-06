@@ -1,85 +1,183 @@
 #include "core/Rhythm.h"
 
 #include <algorithm>
-#include <cmath>
-
-#include "core/State.h"
 
 namespace {
-    constexpr double kSteadyDriftMs     = 3000.0;
-    constexpr double kLooseDriftMs      = 400.0;
-    constexpr double kSteadyRetargetMs  = 4000.0;
-    constexpr double kLooseRetargetMs   = 700.0;
-    constexpr double kMaxNoise          = 0.10;
-    constexpr double kNoiseClip         = 2.5;
     constexpr double kHoldRatio         = 0.42;
-    constexpr double kSteadyHoldSpread  = 0.03;
-    constexpr double kLooseHoldSpread   = 0.08;
+    constexpr double kHoldSpread        = 0.05;
     constexpr double kMinHoldRatio      = 0.25;
     constexpr double kMaxHoldRatio      = 0.60;
-    constexpr double kRareSpikesPerSec  = 0.15;
-    constexpr double kOftenSpikesPerSec = 0.9;
-
-    double Lerp(double a, double b, double t) {
-        return a + (b - a) * t;
-    }
+    constexpr double kVulnerableAfterMs = 500.0;
+    constexpr double kSyncLeadMs        = 40.0;
+    constexpr double kSyncTailMs        = 160.0;
+    constexpr double kSyncMinCps        = 20.0;
+    constexpr double kOpenerRearmMs     = 500.0;
+    constexpr double kMaxObserveStepMs  = 100.0;
+    constexpr int    kNoTarget          = -1;
 
     double Uniform(double lo, double hi, std::mt19937& rng) {
         return std::uniform_real_distribution<double>(lo, std::max(lo, hi))(rng);
     }
+
+    double Shortest() {
+        return 1000.0 / limits::kMaxCps;
+    }
 }
 
-void Rhythm::Restart(const RhythmParams& p, std::mt19937& rng) {
-    rate_            = Uniform(p.minCps, p.maxCps, rng);
-    spikeClicksLeft_ = 0;
-    started_         = true;
-    PickTarget(p, rng);
+RhythmParams RangeParams(float minCps, float maxCps) {
+    RhythmParams p;
+    p.minCps = std::min(minCps, maxCps);
+    p.maxCps = std::max(minCps, maxCps);
+    return p;
 }
 
-void Rhythm::PickTarget(const RhythmParams& p, std::mt19937& rng) {
-    target_          = Uniform(p.minCps, p.maxCps, rng);
-    untilRetargetMs_ = Lerp(kSteadyRetargetMs, kLooseRetargetMs, p.humanize) * Uniform(0.5, 1.5, rng);
-}
+RhythmParams ColumnParams(const Settings& s, bool left) {
+    if (!left) return RangeParams(s.rightMinCps, s.rightMaxCps);
 
-void Rhythm::MaybeStartSpike(const RhythmParams& p, double intervalMs, std::mt19937& rng) {
-    if (p.spikes <= 0.0) return;
-    const double perSecond = Lerp(kRareSpikesPerSec, kOftenSpikesPerSec, p.spikes);
-    if (Uniform(0.0, 1.0, rng) >= perSecond * intervalMs / 1000.0) return;
-
-    const int shortest = 2 + static_cast<int>(std::lround(2.0 * p.spikes));
-    const int longest  = 4 + static_cast<int>(std::lround(4.0 * p.spikes));
-    spikeClicksLeft_   = std::uniform_int_distribution<int>(shortest, longest)(rng);
-    spikeBoost_        = Uniform(Lerp(0.12, 0.25, p.spikes), Lerp(0.20, 0.45, p.spikes), rng);
-}
-
-double Rhythm::NextInterval(const RhythmParams& p, std::mt19937& rng) {
-    if (!started_ || p.minCps != last_.minCps || p.maxCps != last_.maxCps) Restart(p, rng);
-    last_ = p;
-
-    const double previousMs = 1000.0 / std::max(rate_, 1.0);
-    const double driftMs    = Lerp(kSteadyDriftMs, kLooseDriftMs, p.humanize);
-    rate_ += (target_ - rate_) * (1.0 - std::exp(-previousMs / driftMs));
-    untilRetargetMs_ -= previousMs;
-    if (untilRetargetMs_ <= 0.0) PickTarget(p, rng);
-
-    double cps = rate_;
-    if (spikeClicksLeft_ > 0) {
-        cps *= 1.0 + spikeBoost_;
-        --spikeClicksLeft_;
+    RhythmParams p = RangeParams(s.leftMinCps, s.leftMaxCps);
+    SpikeConfig& c = p.spikes;
+    c.enabled = s.leftSpikes;
+    if (s.spikeHeight == SpikeHeight::AboveMax) {
+        c.minCps = p.maxCps + std::min(s.spikeMinBoost, s.spikeMaxBoost);
+        c.maxCps = p.maxCps + std::max(s.spikeMinBoost, s.spikeMaxBoost);
     } else {
-        MaybeStartSpike(p, previousMs, rng);
+        c.minCps = std::min(s.spikeMinTarget, s.spikeMaxTarget);
+        c.maxCps = std::max(s.spikeMinTarget, s.spikeMaxTarget);
+    }
+    c.minCps          = std::min(c.minCps, static_cast<double>(limits::kMaxCps));
+    c.maxCps          = std::min(c.maxCps, static_cast<double>(limits::kMaxCps));
+    c.minHoldMs       = std::min(s.spikeMinDuration, s.spikeMaxDuration);
+    c.maxHoldMs       = std::max(s.spikeMinDuration, s.spikeMaxDuration);
+    c.rampMs          = s.spikeRamp;
+    c.minEveryMs      = std::min(s.spikeMinEvery, s.spikeMaxEvery) * 1000.0;
+    c.maxEveryMs      = std::max(s.spikeMinEvery, s.spikeMaxEvery) * 1000.0;
+    c.cooldownMs      = s.spikeCooldown;
+    c.random          = s.spikeRandom;
+    c.randomOnPlayers = s.spikesOnPlayers;
+    c.opener          = s.spikeOpener;
+    c.hitSync         = s.spikeHitSync;
+    c.counter         = s.spikeCounter;
+    c.syncOffsetMs    = s.spikeSyncOffset;
+    return p;
+}
+
+double Rhythm::Burst::EndMs() const {
+    return startMs + 2.0 * rampMs + holdMs;
+}
+
+double Rhythm::Burst::Level(double timeMs) const {
+    const double t = timeMs - startMs;
+    if (t < 0.0 || timeMs > EndMs()) return 0.0;
+    if (rampMs <= 0.0) return 1.0;
+    if (t < rampMs) return t / rampMs;
+    if (t <= rampMs + holdMs) return 1.0;
+    return 1.0 - (t - rampMs - holdMs) / rampMs;
+}
+
+void Rhythm::Clear() {
+    burst_.reset();
+    syncStartMs_ = -1.0;
+    syncEndMs_   = -1.0;
+}
+
+void Rhythm::PickRandomDue(const SpikeConfig& c, std::mt19937& rng) {
+    eligibleMs_  = 0.0;
+    randomDueMs_ = Uniform(c.minEveryMs, c.maxEveryMs, rng);
+}
+
+bool Rhythm::TryStart(const SpikeConfig& c, double nowMs, std::mt19937& rng) {
+    if (burst_ && nowMs <= burst_->EndMs()) return false;
+    if (nowMs < lastBurstEndMs_ + c.cooldownMs) return false;
+
+    burst_          = Burst{nowMs, c.rampMs, Uniform(c.minHoldMs, c.maxHoldMs, rng)};
+    lastBurstEndMs_ = burst_->EndMs();
+    PickRandomDue(c, rng);
+    return true;
+}
+
+void Rhythm::ScheduleSync(const SpikeConfig& c, double hurtAtMs, double nowMs, double latencyMs) {
+    const double opensAt = hurtAtMs + kVulnerableAfterMs - latencyMs + c.syncOffsetMs;
+    if (opensAt + kSyncTailMs < nowMs) return;
+    syncStartMs_ = opensAt - kSyncLeadMs;
+    syncEndMs_   = opensAt + kSyncTailMs;
+}
+
+void Rhythm::Observe(const RhythmParams& p, const CombatView& combat, double nowMs, double latencyMs, bool active,
+                     std::mt19937& rng) {
+    const SpikeConfig& c  = p.spikes;
+    const double       dt = lastObserveMs_ < 0.0 ? 0.0 : std::clamp(nowMs - lastObserveMs_, 0.0, kMaxObserveStepMs);
+    lastObserveMs_ = nowMs;
+
+    const bool sameTarget    = synced_ && combat.targetId == targetId_ && combat.targetId != kNoTarget;
+    const bool newTargetHurt = sameTarget && combat.targetHurts != targetHurts_;
+    const bool newSelfHurt   = synced_ && combat.selfHurts != selfHurts_;
+    synced_      = true;
+    targetId_    = combat.targetId;
+    targetHurts_ = combat.targetHurts;
+    selfHurts_   = combat.selfHurts;
+
+    const bool reachedPlayer = combat.onPlayer && !onPlayer_ && nowMs - leftPlayerAtMs_ >= kOpenerRearmMs;
+    if (!combat.onPlayer && onPlayer_) leftPlayerAtMs_ = nowMs;
+    onPlayer_ = combat.onPlayer;
+
+    if (!c.enabled || !active) {
+        Clear();
+        return;
+    }
+    burstTopCps_ = c.maxCps;
+    if (burst_ && nowMs > burst_->EndMs()) burst_.reset();
+    if (syncEndMs_ >= 0.0 && nowMs > syncEndMs_) {
+        syncStartMs_ = -1.0;
+        syncEndMs_   = -1.0;
     }
 
-    const double spread = kMaxNoise * p.humanize;
-    double       noise  = 0.0;
-    if (spread > 0.0)
-        noise = std::clamp(std::normal_distribution<double>(0.0, spread)(rng), -kNoiseClip * spread, kNoiseClip * spread);
+    if (newTargetHurt && c.hitSync) ScheduleSync(c, combat.targetHurtAtMs, nowMs, latencyMs);
+    if (newSelfHurt && c.counter) TryStart(c, nowMs, rng);
+    if (reachedPlayer && c.opener) TryStart(c, nowMs, rng);
 
-    const double interval = 1000.0 / std::max(cps, 1.0) * (1.0 + noise);
-    return std::clamp(interval, 1000.0 / limits::kMaxCps, 1000.0 / std::max(p.minCps, 1.0));
+    if (c.random && (combat.onPlayer || !c.randomOnPlayers)) {
+        if (randomDueMs_ < 0.0) PickRandomDue(c, rng);
+        eligibleMs_ += dt;
+        if (eligibleMs_ >= randomDueMs_) TryStart(c, nowMs, rng);
+    }
 }
 
-double Rhythm::HoldRatio(const RhythmParams& p, std::mt19937& rng) const {
-    const double spread = Lerp(kSteadyHoldSpread, kLooseHoldSpread, p.humanize);
-    return std::clamp(std::normal_distribution<double>(kHoldRatio, spread)(rng), kMinHoldRatio, kMaxHoldRatio);
+double Rhythm::PullForward(double nextMs) const {
+    double pulled = nextMs;
+    if (syncStartMs_ >= 0.0 && syncStartMs_ > lastClickMs_)
+        pulled = std::min(pulled, std::max(syncStartMs_, lastClickMs_ + Shortest()));
+    if (burst_ && burst_->rampMs <= 0.0 && burst_->startMs > lastClickMs_) {
+        const double earliest = lastClickMs_ + 1000.0 / std::max(burstTopCps_, 1.0);
+        pulled = std::min(pulled, std::max(earliest, burst_->startMs));
+    }
+    return pulled;
+}
+
+Beat Rhythm::Next(const RhythmParams& p, double nowMs, std::mt19937& rng) {
+    const SpikeConfig& c      = p.spikes;
+    const double       minCps = std::max(p.minCps, 1.0);
+    double             cps    = Uniform(minCps, std::max(p.maxCps, minCps), rng);
+    bool               spike  = false;
+
+    if (c.enabled) {
+        const bool   inSync = syncStartMs_ >= 0.0 && nowMs >= syncStartMs_ - 1.0 && nowMs <= syncEndMs_;
+        const double level  = inSync ? 1.0 : (burst_ ? burst_->Level(nowMs) : 0.0);
+        if (level > 0.0) {
+            double top = Uniform(c.minCps, c.maxCps, rng);
+            if (inSync) top = std::max(top, kSyncMinCps);
+            top   = std::max(top, cps);
+            cps  += (top - cps) * level;
+            spike = true;
+        }
+    }
+
+    double interval = std::clamp(1000.0 / cps, Shortest(), 1000.0 / minCps);
+    if (c.enabled && syncStartMs_ > nowMs && syncStartMs_ < nowMs + interval)
+        interval = std::max(syncStartMs_ - nowMs, Shortest());
+    lastClickMs_ = nowMs;
+    return {interval, spike};
+}
+
+double Rhythm::HoldRatio(std::mt19937& rng) const {
+    return std::clamp(std::normal_distribution<double>(kHoldRatio, kHoldSpread)(rng), kMinHoldRatio, kMaxHoldRatio);
 }

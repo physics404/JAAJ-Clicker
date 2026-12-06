@@ -16,6 +16,7 @@ namespace {
     constexpr jint      kMaxMissDelay     = 10;
     constexpr jint      kBlockHitOrdinal  = 1;
     constexpr jint      kHotbarSize       = 9;
+    constexpr double    kTargetMemoryMs   = 3000.0;
     constexpr jint      kLocalFrameSize   = 64;
     constexpr char      kGameThreadName[] = "Client thread";
 
@@ -35,18 +36,22 @@ namespace {
         const char* stackItem;
         const char* itemIdMethod;
         const char* hitType;
-        const char* ingameGui;
-        const char* showOverlayMethod;
+        const char* entityHit;
+        const char* playerClass;
+        const char* hurtTime;
+        const char* entityId;
     };
 
     constexpr GameNames kKnownNames[] = {
         {"net.minecraft.client.Minecraft", "net.minecraft.client.gui.inventory.GuiContainer", "field_71432_P",
          "field_71429_W", "field_71439_g", "field_71462_r", "field_71476_x", "field_71071_by", "field_70461_c",
-         "field_70462_a", "field_151002_e", "func_150891_b", "field_72313_a", "field_71456_v", "func_110326_a"},
+         "field_70462_a", "field_151002_e", "func_150891_b", "field_72313_a", "field_72308_g",
+         "net.minecraft.entity.player.EntityPlayer", "field_70737_aN", "field_145783_c"},
         {"net.minecraft.client.Minecraft", "net.minecraft.client.gui.inventory.GuiContainer", "theMinecraft",
          "leftClickCounter", "thePlayer", "currentScreen", "objectMouseOver", "inventory", "currentItem",
-         "mainInventory", "item", "getIdFromItem", "typeOfHit", "ingameGUI", "setRecordPlaying"},
-        {"ave", "ayl", "S", "ag", "h", "m", "s", "bi", "c", "a", "d", "b", "a", "q", "a"},
+         "mainInventory", "item", "getIdFromItem", "typeOfHit", "entityHit", "net.minecraft.entity.player.EntityPlayer",
+         "hurtTime", "entityId"},
+        {"ave", "ayl", "S", "ag", "h", "m", "s", "bi", "c", "a", "d", "b", "a", "d", "wn", "au", "c"},
     };
 
     HMODULE g_module = nullptr;
@@ -79,6 +84,8 @@ namespace {
             if (classClass_)           env_->DeleteGlobalRef(classClass_);
             if (itemClass_)            env_->DeleteGlobalRef(itemClass_);
             if (containerScreenClass_) env_->DeleteGlobalRef(containerScreenClass_);
+            if (playerClass_)          env_->DeleteGlobalRef(playerClass_);
+            if (target_)               env_->DeleteGlobalRef(target_);
             vm_->DetachCurrentThread();
         }
 
@@ -122,56 +129,7 @@ namespace {
             }
             if (channel_.noHitDelay) ClearMissDelay();
             if (OwnsForegroundWindow()) PublishGameState();
-            ShowPendingNotice();
             env_->PopLocalFrame(nullptr);
-        }
-
-        void ShowPendingNotice() {
-            const uint32_t sequence = channel_.noticeSequence.load(std::memory_order_acquire);
-            if (sequence == noticeSeen_ || (sequence & 1u)) return;
-
-            char text[gamelink::kNoticeSize];
-            std::memcpy(text, channel_.notice, sizeof(text));
-            std::atomic_thread_fence(std::memory_order_acquire);
-            if (channel_.noticeSequence.load(std::memory_order_relaxed) != sequence) return;
-            noticeSeen_ = sequence;
-            text[sizeof(text) - 1] = '\0';
-            if (OwnsForegroundWindow()) ShowOverlay(text);
-        }
-
-        void ShowOverlay(const char* text) {
-            jobject gui = ReadObject(minecraft_, ingameGui_, names_->ingameGui);
-            if (!gui || !ResolvedOverlayMethod(gui)) return;
-            jstring message = env_->NewStringUTF(text);
-            if (Failed(env_) || !message) return;
-            env_->CallVoidMethod(gui, overlayMethod_, message, JNI_FALSE);
-            Failed(env_);
-        }
-
-        bool ResolvedOverlayMethod(jobject gui) {
-            if (overlayMethod_ || overlayMissing_) return overlayMethod_ != nullptr;
-            overlayMissing_ = true;
-
-            jclass stringClass  = env_->FindClass("java/lang/String");
-            jclass booleanClass = env_->FindClass("java/lang/Boolean");
-            if (Failed(env_) || !stringClass || !booleanClass) return false;
-            const jfieldID primitiveType = env_->GetStaticFieldID(booleanClass, "TYPE", "Ljava/lang/Class;");
-            jobject booleanType = primitiveType ? env_->GetStaticObjectField(booleanClass, primitiveType) : nullptr;
-            jstring name        = env_->NewStringUTF(names_->showOverlayMethod);
-            jobjectArray parameters = env_->NewObjectArray(2, classClass_, nullptr);
-            if (Failed(env_) || !booleanType || !name || !parameters) return false;
-            env_->SetObjectArrayElement(parameters, 0, stringClass);
-            env_->SetObjectArrayElement(parameters, 1, booleanType);
-            if (Failed(env_)) return false;
-
-            for (jclass cls = env_->GetObjectClass(gui); cls; cls = env_->GetSuperclass(cls)) {
-                jobject method = env_->CallObjectMethod(cls, getDeclaredMethod_, name, parameters);
-                if (Failed(env_) || !method) continue;
-                overlayMethod_  = env_->FromReflectedMethod(method);
-                overlayMissing_ = !overlayMethod_;
-                break;
-            }
-            return overlayMethod_ != nullptr;
         }
 
         void ClearMissDelay() {
@@ -185,26 +143,77 @@ namespace {
             const bool inMenu      = screen != nullptr;
             const bool inContainer = inMenu && (!containerScreenClass_ || env_->IsInstanceOf(screen, containerScreenClass_));
 
-            jint heldItem = gamelink::kUnknownItem;
-            if (jobject player = env_->GetObjectField(minecraft_, player_)) {
+            jobject player   = env_->GetObjectField(minecraft_, player_);
+            jint    heldItem = gamelink::kUnknownItem;
+            if (player) {
                 if (jobject inventory = ReadObject(player, inventory_, names_->inventory))
                     heldItem = HeldItemId(inventory);
             }
 
-            bool lookingAtBlock = false;
+            bool    lookingAtBlock = false;
+            jobject aimedPlayer    = nullptr;
             if (jobject hit = env_->GetObjectField(minecraft_, mouseOver_)) {
                 if (jobject type = ReadObject(hit, hitType_, names_->hitType)) {
                     lookingAtBlock = env_->CallIntMethod(type, ordinal_) == kBlockHitOrdinal;
                     if (Failed(env_)) lookingAtBlock = false;
                 }
+                if (playerClass_) {
+                    jobject entity = ReadObject(hit, entityHit_, names_->entityHit);
+                    if (entity && env_->IsInstanceOf(entity, playerClass_)) aimedPlayer = entity;
+                }
+            }
+            TrackCombat(player, aimedPlayer);
+
+            channel_.gamePid         = GetCurrentProcessId();
+            channel_.inMenu          = inMenu ? 1u : 0u;
+            channel_.inContainer     = inContainer ? 1u : 0u;
+            channel_.heldItemId      = heldItem;
+            channel_.lookingAtBlock  = lookingAtBlock ? 1u : 0u;
+            channel_.lookingAtPlayer = aimedPlayer ? 1u : 0u;
+            channel_.stateTick       = GetTickCount64();
+        }
+
+        void TrackCombat(jobject player, jobject aimedPlayer) {
+            const double now = NowMs();
+            if (aimedPlayer) {
+                if (!target_ || !env_->IsSameObject(target_, aimedPlayer)) {
+                    if (target_) env_->DeleteGlobalRef(target_);
+                    target_         = env_->NewGlobalRef(aimedPlayer);
+                    targetHurtTime_ = target_ ? ReadInt(target_, hurtTime_, names_->hurtTime, 0) : 0;
+                    channel_.targetId = target_ ? ReadInt(target_, entityId_, names_->entityId, gamelink::kNoTarget)
+                                                : gamelink::kNoTarget;
+                }
+                targetSeenAt_ = now;
+            } else if (target_ && now - targetSeenAt_ > kTargetMemoryMs) {
+                env_->DeleteGlobalRef(target_);
+                target_           = nullptr;
+                channel_.targetId = gamelink::kNoTarget;
             }
 
-            channel_.gamePid        = GetCurrentProcessId();
-            channel_.inMenu         = inMenu ? 1u : 0u;
-            channel_.inContainer    = inContainer ? 1u : 0u;
-            channel_.heldItemId     = heldItem;
-            channel_.lookingAtBlock = lookingAtBlock ? 1u : 0u;
-            channel_.stateTick      = GetTickCount64();
+            if (target_) {
+                const jint hurt = ReadInt(target_, hurtTime_, names_->hurtTime, 0);
+                if (hurt > targetHurtTime_) {
+                    channel_.targetHurtAtUs = ToMicroseconds(now);
+                    channel_.targetHurts.fetch_add(1, std::memory_order_release);
+                }
+                targetHurtTime_ = hurt;
+            }
+            if (player) {
+                const jint hurt = ReadInt(player, hurtTime_, names_->hurtTime, 0);
+                if (hurt > selfHurtTime_) {
+                    channel_.selfHurtAtUs = ToMicroseconds(now);
+                    channel_.selfHurts.fetch_add(1, std::memory_order_release);
+                }
+                selfHurtTime_ = hurt;
+            }
+        }
+
+        static uint64_t ToMicroseconds(double ms) {
+            return static_cast<uint64_t>(ms * 1000.0);
+        }
+
+        jint ReadInt(jobject owner, LazyField& field, const char* name, jint fallback) {
+            return Resolved(field, owner, name) ? env_->GetIntField(owner, field.id) : fallback;
         }
 
         jint HeldItemId(jobject inventory) {
@@ -386,14 +395,16 @@ namespace {
 
                 minecraft_ = env_->NewGlobalRef(minecraft);
                 if (!minecraft_) return Resolve::Retry;
-                names_      = &names;
-                noticeSeen_ = channel_.noticeSequence.load(std::memory_order_acquire) & ~1u;
-                missDelay_  = missDelay;
+                names_     = &names;
+                channel_.targetId = gamelink::kNoTarget;
+                missDelay_ = missDelay;
                 player_    = player;
                 screen_    = screen;
                 mouseOver_ = mouseOver;
                 if (jclass containerScreen = LoadGameClass(loader, names.containerScreenClass))
                     containerScreenClass_ = static_cast<jclass>(env_->NewGlobalRef(containerScreen));
+                if (jclass playerClass = LoadGameClass(loader, names.playerClass))
+                    playerClass_ = static_cast<jclass>(env_->NewGlobalRef(playerClass));
                 return Resolve::Found;
             }
             return Resolve::Unsupported;
@@ -411,6 +422,7 @@ namespace {
         jmethodID          itemIdMethod_         = nullptr;
         bool               itemIdMissing_        = false;
         jclass             containerScreenClass_ = nullptr;
+        jclass             playerClass_          = nullptr;
         jobject            minecraft_            = nullptr;
         const GameNames*   names_                = nullptr;
         jfieldID           missDelay_            = nullptr;
@@ -422,10 +434,13 @@ namespace {
         LazyField          mainInventory_;
         LazyField          stackItem_;
         LazyField          hitType_;
-        LazyField          ingameGui_;
-        jmethodID          overlayMethod_        = nullptr;
-        bool               overlayMissing_       = false;
-        uint32_t           noticeSeen_           = 0;
+        LazyField          entityHit_;
+        LazyField          hurtTime_;
+        LazyField          entityId_;
+        jobject            target_               = nullptr;
+        double             targetSeenAt_         = 0.0;
+        jint               targetHurtTime_       = 0;
+        jint               selfHurtTime_         = 0;
         bool               unsupported_          = false;
     };
 

@@ -36,8 +36,12 @@ add_executable(JAAJClicker WIN32
     src/core/GameLink.cpp
     src/core/Profiles.cpp
     src/core/Rhythm.cpp
+    src/core/Simulation.cpp
+    src/core/FightTracker.cpp
+    src/core/ProfileCode.cpp
     src/config/Config.cpp
     src/ui/Theme.cpp
+    src/ui/Strings.cpp
     src/ui/Gui.cpp
     resources/app.rc
 )

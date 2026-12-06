@@ -9,7 +9,7 @@
 namespace gamelink {
     enum class Status : uint32_t { Idle, Waiting, Active, Unsupported, InjectFailed };
 
-    inline constexpr size_t kNoticeSize = 128;
+    inline constexpr size_t kRetiredNoticeSize = 128;
 
     struct Channel {
         std::atomic<uint32_t> noHitDelay;
@@ -24,8 +24,15 @@ namespace gamelink {
         std::atomic<uint32_t> lookingAtBlock;
         std::atomic<uint64_t> stateTick;
 
-        std::atomic<uint32_t> noticeSequence;
-        char                  notice[kNoticeSize];
+        std::atomic<uint32_t> retiredNoticeSequence;
+        char                  retiredNotice[kRetiredNoticeSize];
+
+        std::atomic<uint32_t> lookingAtPlayer;
+        std::atomic<int32_t>  targetId;
+        std::atomic<uint32_t> targetHurts;
+        std::atomic<uint64_t> targetHurtAtUs;
+        std::atomic<uint32_t> selfHurts;
+        std::atomic<uint64_t> selfHurtAtUs;
     };
     static_assert(std::atomic<uint32_t>::is_always_lock_free && std::atomic<uint64_t>::is_always_lock_free);
 
@@ -33,6 +40,7 @@ namespace gamelink {
     inline constexpr uint64_t kHeartbeatTimeoutMs = 15000;
     inline constexpr int32_t  kUnknownItem        = -1;
     inline constexpr int32_t  kEmptyHand          = 0;
+    inline constexpr int32_t  kNoTarget           = -1;
 
     inline std::wstring MarkerName(DWORD pid) {
         return L"Local\\JAAJClicker_GameLink_" + std::to_wstring(pid);

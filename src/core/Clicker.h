@@ -27,7 +27,6 @@ private:
     bool   IsTesting() const;
     bool   ShouldClick(const Settings& s, const GameView& view) const;
     bool   HoldsForBlock(const Settings& s, const GameView& view) const;
-    RhythmParams                ColumnRhythm(const Settings& s) const;
     std::optional<RhythmParams> PlanClicks(const Settings& s, const GameView& view, bool testing) const;
     void   Post(HWND hwnd, bool down) const;
     void   PublishMeasuredCps(std::deque<double>& clicks) const;

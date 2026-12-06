@@ -100,8 +100,17 @@ HWND GetMinecraftWindow() {
 }
 
 GameView ObserveGame(HWND minecraft) {
-    if (const auto live = gamelink::LiveState(minecraft))
-        return {!live->inMenu, live->inContainer, !live->inMenu && live->lookingAtBlock, live->heldItemId, true};
+    if (const auto live = gamelink::LiveState(minecraft)) {
+        GameView view;
+        view.inGame         = !live->inMenu;
+        view.inContainer    = live->inContainer;
+        view.lookingAtBlock = !live->inMenu && live->lookingAtBlock;
+        view.heldItemId     = live->heldItemId;
+        view.live           = true;
+        view.combat         = {!live->inMenu && live->lookingAtPlayer, live->targetId, live->targetHurts,
+                               live->targetHurtAtMs, live->selfHurts, live->selfHurtAtMs};
+        return view;
+    }
 
     GameView view;
     view.inGame      = IsCursorInGame(minecraft);
