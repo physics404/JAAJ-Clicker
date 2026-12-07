@@ -5,10 +5,13 @@
 #include <cwchar>
 #include <iterator>
 #include <map>
+#include <span>
+#include <stop_token>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "core/Handle.h"
 #include "core/State.h"
 #include "resource.h"
 
@@ -19,11 +22,13 @@ namespace {
     constexpr ULONGLONG kStateFreshMs      = 250;
     constexpr wchar_t   kLegacyGameClass[] = L"LWJGL";
 
-    std::thread        g_thread;
-    HANDLE             g_stopEvent = nullptr;
-    HANDLE             g_mapping   = nullptr;
-    gamelink::Channel* g_channel   = nullptr;
-    std::wstring       g_payloadPath;
+    using Bytes = std::span<const unsigned char>;
+
+    UniqueHandle                  g_stopEvent;
+    UniqueHandle                  g_mapping;
+    UniqueView<gamelink::Channel> g_channel;
+    std::wstring                  g_payloadPath;
+    std::jthread                  g_thread;
 
     void SetStatus(gamelink::Status status) {
         g_channel->status = static_cast<uint32_t>(status);
@@ -46,50 +51,69 @@ namespace {
     }
 
     bool IsLoaded(DWORD pid) {
-        HANDLE marker = OpenMutexW(SYNCHRONIZE, FALSE, gamelink::MarkerName(pid).c_str());
-        if (!marker) return false;
-        CloseHandle(marker);
-        return true;
+        const UniqueHandle marker(OpenMutexW(SYNCHRONIZE, FALSE, gamelink::MarkerName(pid).c_str()));
+        return static_cast<bool>(marker);
     }
 
-    std::wstring ExtractPayload() {
+    Bytes PayloadBytes() {
         HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(IDR_PAYLOAD), RT_RCDATA);
         HGLOBAL mem = res ? LoadResource(nullptr, res) : nullptr;
         const auto* data = mem ? static_cast<const unsigned char*>(LockResource(mem)) : nullptr;
         const DWORD size = res ? SizeofResource(nullptr, res) : 0;
         if (!data || size == 0) return {};
+        return {data, size};
+    }
 
+    std::wstring PayloadPath(Bytes payload) {
         uint32_t hash = 2166136261u;
-        for (DWORD i = 0; i < size; ++i) hash = (hash ^ data[i]) * 16777619u;
+        for (unsigned char b : payload) hash = (hash ^ b) * 16777619u;
 
-        wchar_t temp[MAX_PATH] = {};
-        if (!GetTempPathW(MAX_PATH, temp)) return {};
+        wchar_t temp[MAX_PATH + 1] = {};
+        if (!GetTempPathW(static_cast<DWORD>(std::size(temp)), temp)) return {};
         const std::wstring dir = std::wstring(temp) + L"JAAJ Clicker\\";
         CreateDirectoryW(dir.c_str(), nullptr);
 
         wchar_t name[32];
         std::swprintf(name, std::size(name), L"JAAJPayload-%08X.dll", hash);
-        const std::wstring path = dir + name;
+        return dir + name;
+    }
 
-        WIN32_FILE_ATTRIBUTE_DATA info{};
-        if (GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &info) && info.nFileSizeHigh == 0 && info.nFileSizeLow == size)
-            return path;
+    UniqueHandle OpenDenyingWrites(const std::wstring& path) {
+        return UniqueHandle(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                        FILE_ATTRIBUTE_NORMAL, nullptr));
+    }
 
-        HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (file == INVALID_HANDLE_VALUE) return {};
+    bool Matches(HANDLE file, Bytes payload) {
+        LARGE_INTEGER size{};
+        if (!GetFileSizeEx(file, &size) || size.QuadPart != static_cast<LONGLONG>(payload.size())) return false;
+        std::vector<unsigned char> content(payload.size());
+        DWORD read = 0;
+        return ReadFile(file, content.data(), static_cast<DWORD>(content.size()), &read, nullptr) &&
+               read == content.size() && std::ranges::equal(content, payload);
+    }
+
+    bool WritePayload(const std::wstring& path, Bytes payload) {
+        UniqueHandle file(CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
+        if (!file) return false;
         DWORD written = 0;
-        const bool ok = WriteFile(file, data, size, &written, nullptr) && written == size;
-        CloseHandle(file);
-        if (!ok) {
-            DeleteFileW(path.c_str());
-            return {};
-        }
-        return path;
+        const bool ok = WriteFile(file.Get(), payload.data(), static_cast<DWORD>(payload.size()), &written, nullptr) &&
+                        written == payload.size();
+        file.Reset();
+        if (!ok) DeleteFileW(path.c_str());
+        return ok;
+    }
+
+    UniqueHandle LockPayload(const std::wstring& path, Bytes payload) {
+        if (UniqueHandle lock = OpenDenyingWrites(path); lock && Matches(lock.Get(), payload)) return lock;
+        if (!WritePayload(path, payload)) return {};
+        UniqueHandle lock = OpenDenyingWrites(path);
+        if (!lock || !Matches(lock.Get(), payload)) return {};
+        return lock;
     }
 
     bool Inject(DWORD pid, const std::wstring& dll) {
-        HANDLE process = OpenProcess(PROCESS_CREATE_THREAD | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_OPERATION |
-                                     PROCESS_VM_READ | PROCESS_VM_WRITE, FALSE, pid);
+        const UniqueHandle process(OpenProcess(PROCESS_CREATE_THREAD | PROCESS_QUERY_LIMITED_INFORMATION |
+                                               PROCESS_VM_OPERATION | PROCESS_VM_READ | PROCESS_VM_WRITE, FALSE, pid));
         if (!process) return false;
 
         BOOL wow64 = TRUE;
@@ -97,29 +121,29 @@ namespace {
             reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "LoadLibraryW")));
         const SIZE_T bytes  = (dll.size() + 1) * sizeof(wchar_t);
         void*        remote = nullptr;
-        bool         ok     = loadLibrary && IsWow64Process(process, &wow64) && !wow64;
+        bool         ok     = loadLibrary && IsWow64Process(process.Get(), &wow64) && !wow64;
 
-        if (ok) remote = VirtualAllocEx(process, nullptr, bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-        ok = remote && WriteProcessMemory(process, remote, dll.c_str(), bytes, nullptr);
+        if (ok) remote = VirtualAllocEx(process.Get(), nullptr, bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        ok = remote && WriteProcessMemory(process.Get(), remote, dll.c_str(), bytes, nullptr);
 
         bool finished = !ok;
         if (ok) {
-            HANDLE thread = CreateRemoteThread(process, nullptr, 0, loadLibrary, remote, 0, nullptr);
-            DWORD  module = 0;
-            finished = thread && WaitForSingleObject(thread, kLoadTimeoutMs) == WAIT_OBJECT_0;
-            ok = finished && GetExitCodeThread(thread, &module) && module != 0;
-            if (thread) CloseHandle(thread);
+            const UniqueHandle thread(CreateRemoteThread(process.Get(), nullptr, 0, loadLibrary, remote, 0, nullptr));
+            DWORD              module = 0;
+            finished = !thread || WaitForSingleObject(thread.Get(), kLoadTimeoutMs) == WAIT_OBJECT_0;
+            ok = thread && finished && GetExitCodeThread(thread.Get(), &module) && module != 0;
         }
 
-        if (remote && finished) VirtualFreeEx(process, remote, 0, MEM_RELEASE);
-        CloseHandle(process);
+        if (remote && finished) VirtualFreeEx(process.Get(), remote, 0, MEM_RELEASE);
         return ok;
     }
 
-    void Run() {
+    void Run(std::stop_token stop) {
+        const std::stop_callback wake(stop, [] { SetEvent(g_stopEvent.Get()); });
+        const Bytes              payload = PayloadBytes();
         std::map<DWORD, ULONGLONG> lastAttempt;
 
-        while (WaitForSingleObject(g_stopEvent, kPollMs) == WAIT_TIMEOUT) {
+        while (WaitForSingleObject(g_stopEvent.Get(), kPollMs) == WAIT_TIMEOUT) {
             g_channel->noHitDelay = 1;
             g_channel->heartbeat  = GetTickCount64();
 
@@ -139,8 +163,9 @@ namespace {
                     continue;
                 lastAttempt[pid] = now;
 
-                if (g_payloadPath.empty()) g_payloadPath = ExtractPayload();
-                if (g_payloadPath.empty() || !Inject(pid, g_payloadPath))
+                if (g_payloadPath.empty() && !payload.empty()) g_payloadPath = PayloadPath(payload);
+                const UniqueHandle lock = g_payloadPath.empty() ? UniqueHandle{} : LockPayload(g_payloadPath, payload);
+                if (!lock || !Inject(pid, g_payloadPath))
                     SetStatus(gamelink::Status::InjectFailed);
                 g_channel->heartbeat = GetTickCount64();
             }
@@ -150,10 +175,10 @@ namespace {
 
 namespace gamelink {
     bool Start() {
-        g_mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(Channel), kMappingName);
+        g_mapping = UniqueHandle(CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(Channel), kMappingName));
         if (!g_mapping) return false;
-        g_channel = static_cast<Channel*>(MapViewOfFile(g_mapping, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, sizeof(Channel)));
-        g_stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        g_channel.reset(static_cast<Channel*>(MapViewOfFile(g_mapping.Get(), FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, sizeof(Channel))));
+        g_stopEvent = UniqueHandle(CreateEventW(nullptr, TRUE, FALSE, nullptr));
         if (!g_channel || !g_stopEvent) {
             Stop();
             return false;
@@ -164,23 +189,22 @@ namespace gamelink {
         g_channel->heartbeat  = GetTickCount64();
         g_channel->stateTick  = 0;
         SetStatus(Status::Waiting);
-        g_thread = std::thread(Run);
+        g_thread = std::jthread(Run);
         return true;
     }
 
     void Stop() {
         if (g_thread.joinable()) {
-            SetEvent(g_stopEvent);
+            g_thread.request_stop();
             g_thread.join();
         }
         if (g_channel) {
             g_channel->noHitDelay = 0;
             g_channel->unload     = 1;
-            UnmapViewOfFile(g_channel);
-            g_channel = nullptr;
+            g_channel.reset();
         }
-        if (g_mapping)   { CloseHandle(g_mapping);   g_mapping   = nullptr; }
-        if (g_stopEvent) { CloseHandle(g_stopEvent); g_stopEvent = nullptr; }
+        g_mapping.Reset();
+        g_stopEvent.Reset();
     }
 
     Status GetStatus() {

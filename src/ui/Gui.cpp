@@ -885,11 +885,9 @@ namespace {
                                      Look::Ghost);
 
         const bool enter = ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter);
-        const bool outside = !ImGui::IsWindowAppearing() && ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
-                             !ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows);
         if ((apply || enter) && ApplyEdit(s))
             ImGui::CloseCurrentPopup();
-        else if (cancel || outside || ImGui::IsKeyPressed(ImGuiKey_Escape))
+        else if (cancel || ImGui::IsKeyPressed(ImGuiKey_Escape))
             ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }

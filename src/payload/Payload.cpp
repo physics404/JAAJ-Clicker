@@ -3,6 +3,7 @@
 #include <cstring>
 
 #include "core/GameLinkChannel.h"
+#include "core/Handle.h"
 #include "core/Timer.h"
 
 #pragma warning(push, 0)
@@ -445,24 +446,23 @@ namespace {
     };
 
     void RunWithChannel() {
-        HANDLE mapping = OpenFileMappingW(FILE_MAP_READ | FILE_MAP_WRITE, FALSE, gamelink::kMappingName);
+        const UniqueHandle mapping(OpenFileMappingW(FILE_MAP_READ | FILE_MAP_WRITE, FALSE, gamelink::kMappingName));
         if (!mapping) return;
-        void* view = MapViewOfFile(mapping, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, sizeof(gamelink::Channel));
-        if (view) {
-            {
-                Session session(*static_cast<gamelink::Channel*>(view));
-                session.Run();
-            }
-            UnmapViewOfFile(view);
-        }
-        CloseHandle(mapping);
+        const UniqueView<gamelink::Channel> channel(static_cast<gamelink::Channel*>(
+            MapViewOfFile(mapping.Get(), FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, sizeof(gamelink::Channel))));
+        if (!channel) return;
+        Session session(*channel);
+        session.Run();
+    }
+
+    void RunOnce() {
+        const UniqueHandle marker(CreateMutexW(nullptr, FALSE, gamelink::MarkerName(GetCurrentProcessId()).c_str()));
+        const bool         alreadyRunning = GetLastError() == ERROR_ALREADY_EXISTS;
+        if (marker && !alreadyRunning) RunWithChannel();
     }
 
     DWORD WINAPI Worker(LPVOID) {
-        HANDLE marker = CreateMutexW(nullptr, FALSE, gamelink::MarkerName(GetCurrentProcessId()).c_str());
-        const bool alreadyRunning = GetLastError() == ERROR_ALREADY_EXISTS;
-        if (marker && !alreadyRunning) RunWithChannel();
-        if (marker) CloseHandle(marker);
+        RunOnce();
         FreeLibraryAndExitThread(g_module, 0);
     }
 }
@@ -471,8 +471,6 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
     if (reason != DLL_PROCESS_ATTACH) return TRUE;
     g_module = instance;
     DisableThreadLibraryCalls(instance);
-    HANDLE worker = CreateThread(nullptr, 0, Worker, nullptr, 0, nullptr);
-    if (!worker) return FALSE;
-    CloseHandle(worker);
-    return TRUE;
+    const UniqueHandle worker(CreateThread(nullptr, 0, Worker, nullptr, 0, nullptr));
+    return worker ? TRUE : FALSE;
 }

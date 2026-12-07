@@ -6,6 +6,7 @@
 #include <bitset>
 #include <cstdio>
 #include <iterator>
+#include <stop_token>
 #include <string>
 #include <thread>
 
@@ -17,8 +18,7 @@ namespace {
     constexpr UINT  kWatchdogPeriodMs = 1000;
     constexpr DWORD kHookStaleMs      = 2000;
 
-    std::thread        g_thread;
-    std::atomic<DWORD> g_threadId{0};
+    std::atomic<bool>  g_ready{false};
     std::atomic<bool>  g_hooksOk{false};
     HHOOK              g_mouseHook    = nullptr;
     HHOOK              g_keyboardHook = nullptr;
@@ -146,15 +146,17 @@ namespace {
         }
     }
 
-    void ThreadMain() {
+    void ThreadMain(std::stop_token stop) {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
 
         MSG msg;
         PeekMessageW(&msg, nullptr, WM_USER, WM_USER, PM_NOREMOVE);
 
-        g_hooksOk  = InstallHooks();
-        const UINT_PTR timer = SetTimer(nullptr, 0, kWatchdogPeriodMs, Watchdog);
-        g_threadId = GetCurrentThreadId();
+        g_hooksOk = InstallHooks();
+        const UINT_PTR           timer = SetTimer(nullptr, 0, kWatchdogPeriodMs, Watchdog);
+        const std::stop_callback quit(stop, [id = GetCurrentThreadId()] { PostThreadMessageW(id, WM_QUIT, 0, 0); });
+        g_ready = true;
+        g_ready.notify_one();
 
         while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
             TranslateMessage(&msg);
@@ -170,18 +172,20 @@ namespace {
         WideCharToMultiByte(CP_UTF8, 0, w, -1, buf, sizeof(buf), nullptr, nullptr);
         return buf;
     }
+
+    std::jthread g_thread;
 }
 
 namespace input {
     bool Start() {
-        g_thread = std::thread(ThreadMain);
-        while (g_threadId == 0) Sleep(1);
+        g_thread = std::jthread(ThreadMain);
+        g_ready.wait(false);
         return g_hooksOk;
     }
 
     void Stop() {
         if (!g_thread.joinable()) return;
-        PostThreadMessageW(g_threadId, WM_QUIT, 0, 0);
+        g_thread.request_stop();
         g_thread.join();
     }
 

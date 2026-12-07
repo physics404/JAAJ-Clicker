@@ -6,7 +6,7 @@
 
 # JAAJ Clicker
 
-Un autoclicker pour Minecraft 1.8.9.
+Un autoclicker pour Minecraft 1.7.10 et 1.8.9, fait pour le serveur **Pit Classic**, qui autorise les autoclickers et les correctifs du hit delay.
 
 C'est un seul `.exe` pour Windows. Il n'y a rien à installer et aucun mod à ajouter à ton launcher.
 
@@ -20,7 +20,7 @@ C'est un seul `.exe` pour Windows. Il n'y a rien à installer et aucun mod à aj
   - **Hit reset**, pile quand le joueur que tu as touché peut reprendre des dégâts ;
   - **Riposte**, juste après avoir pris un coup.
 - **Aucun trou** : les clics ne descendent jamais sous ton CPS min, tu ne laisses jamais d'ouverture.
-- **No Hit Delay** : supprime le délai de la 1.8 après un coup raté. Toujours actif, il n'y a rien à régler.
+- **No Hit Delay** : supprime le délai après un coup raté. Toujours actif, il n'y a rien à régler.
 - **Jitter**, **Inventaire** et **Casser les blocs** (sous Plus, dans la carte du clic gauche) :
   - **Jitter** : petits mouvements de visée aléatoires pendant les clics ;
   - **Inventaire** : continue le clic gauche dans les inventaires et les coffres, avec son propre CPS, mais jamais dans le chat ni le menu pause ;
@@ -38,7 +38,7 @@ C'est un seul `.exe` pour Windows. Il n'y a rien à installer et aucun mod à aj
 
 ## Utilisation
 
-1. Lance Minecraft 1.8.9.
+1. Lance Minecraft 1.7.10 ou 1.8.9, depuis n’importe quel launcher.
 2. Lance `JAAJ Clicker.exe`.
 3. Maintiens le bouton gauche ou droit de la souris en jeu. Le clicker clique tant que le bouton est maintenu.
 
@@ -62,7 +62,7 @@ Le programme est créé dans `build/Release/JAAJ Clicker.exe`.
 
 - No Hit Delay, Inventaire, Objets, Casser les blocs, les déclencheurs des spikes et les Stats de combat ont besoin d'une petite DLL chargée dans le jeu. Le clicker la charge tout seul. Ton antivirus peut afficher un avertissement.
 - Après une mise à jour du clicker, relance Minecraft pour que le jeu charge la nouvelle DLL.
-- Compatible : Minecraft 1.8.9 vanilla, OptiFine et Forge, avec Java 64 bits.
+- Compatible : Minecraft 1.7.10 et 1.8.9 avec Java 64 bits, depuis n’importe quel launcher.
 - Utilise-le seulement sur les serveurs qui autorisent les autoclickers.
 
 ## Licence

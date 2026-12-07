@@ -17,13 +17,14 @@ add_library(imgui STATIC
 )
 target_include_directories(imgui PUBLIC ${IMGUI_DIR} ${IMGUI_DIR}/backends)
 target_compile_definitions(imgui PUBLIC UNICODE _UNICODE)
-target_compile_options(imgui PRIVATE /utf-8)
+target_compile_options(imgui PRIVATE /utf-8 /guard:cf)
 
 set(PAYLOAD_DIR ${CMAKE_BINARY_DIR}/payload/$<CONFIG>)
 add_library(JAAJPayload SHARED src/payload/Payload.cpp)
 target_include_directories(JAAJPayload PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/external)
 target_compile_definitions(JAAJPayload PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
-target_compile_options(JAAJPayload PRIVATE /utf-8 /W4 /permissive-)
+target_compile_options(JAAJPayload PRIVATE /utf-8 /W4 /permissive- /guard:cf)
+target_link_options(JAAJPayload PRIVATE /guard:cf /CETCOMPAT)
 set_target_properties(JAAJPayload PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${PAYLOAD_DIR})
 
 add_executable(JAAJClicker WIN32
@@ -54,6 +55,7 @@ target_include_directories(JAAJClicker PRIVATE
 )
 add_dependencies(JAAJClicker JAAJPayload)
 target_compile_definitions(JAAJClicker PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_compile_options(JAAJClicker PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/utf-8 /W4 /permissive->)
+target_compile_options(JAAJClicker PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/utf-8 /W4 /permissive- /guard:cf>)
+target_link_options(JAAJClicker PRIVATE /guard:cf /CETCOMPAT)
 target_link_libraries(JAAJClicker PRIVATE imgui d3d11 dxgi winmm dwmapi)
 set_target_properties(JAAJClicker PROPERTIES OUTPUT_NAME "JAAJ Clicker")

@@ -3,6 +3,7 @@
 #include <d3d11.h>
 #include <dwmapi.h>
 #include <timeapi.h>
+#include <wrl/client.h>
 
 #include <cmath>
 
@@ -13,6 +14,7 @@
 #include "config/Config.h"
 #include "core/Clicker.h"
 #include "core/GameLink.h"
+#include "core/Handle.h"
 #include "core/Input.h"
 #include "core/State.h"
 #include "resource.h"
@@ -28,25 +30,24 @@ namespace {
     constexpr int     kClientWidth   = 760;
     constexpr int     kClientHeight  = 620;
 
-    ID3D11Device*           g_device    = nullptr;
-    ID3D11DeviceContext*    g_context   = nullptr;
-    IDXGISwapChain*         g_swapChain = nullptr;
-    ID3D11RenderTargetView* g_rtv       = nullptr;
-    UINT                    g_resizeW   = 0;
-    UINT                    g_resizeH   = 0;
-    bool                    g_occluded  = false;
+    using Microsoft::WRL::ComPtr;
+
+    ComPtr<ID3D11Device>           g_device;
+    ComPtr<ID3D11DeviceContext>    g_context;
+    ComPtr<IDXGISwapChain>         g_swapChain;
+    ComPtr<ID3D11RenderTargetView> g_rtv;
+    UINT                           g_resizeW  = 0;
+    UINT                           g_resizeH  = 0;
+    bool                           g_occluded = false;
 
     void CreateRenderTarget() {
-        ID3D11Texture2D* back = nullptr;
-        g_swapChain->GetBuffer(0, IID_PPV_ARGS(&back));
-        if (back) {
-            g_device->CreateRenderTargetView(back, nullptr, &g_rtv);
-            back->Release();
-        }
+        ComPtr<ID3D11Texture2D> back;
+        if (SUCCEEDED(g_swapChain->GetBuffer(0, IID_PPV_ARGS(back.GetAddressOf()))))
+            g_device->CreateRenderTargetView(back.Get(), nullptr, g_rtv.ReleaseAndGetAddressOf());
     }
 
     void CleanupRenderTarget() {
-        if (g_rtv) { g_rtv->Release(); g_rtv = nullptr; }
+        g_rtv.Reset();
     }
 
     bool CreateDevice(HWND hwnd) {
@@ -62,11 +63,13 @@ namespace {
 
         const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_0};
         D3D_FEATURE_LEVEL got;
-        HRESULT hr = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, levels, 2,
-                                                   D3D11_SDK_VERSION, &sd, &g_swapChain, &g_device, &got, &g_context);
-        if (hr == DXGI_ERROR_UNSUPPORTED)
-            hr = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, levels, 2,
-                                               D3D11_SDK_VERSION, &sd, &g_swapChain, &g_device, &got, &g_context);
+        const auto create = [&](D3D_DRIVER_TYPE driver) {
+            return D3D11CreateDeviceAndSwapChain(nullptr, driver, nullptr, 0, levels, 2, D3D11_SDK_VERSION, &sd,
+                                                 g_swapChain.ReleaseAndGetAddressOf(), g_device.ReleaseAndGetAddressOf(),
+                                                 &got, g_context.ReleaseAndGetAddressOf());
+        };
+        HRESULT hr = create(D3D_DRIVER_TYPE_HARDWARE);
+        if (hr == DXGI_ERROR_UNSUPPORTED) hr = create(D3D_DRIVER_TYPE_WARP);
         if (FAILED(hr)) return false;
         CreateRenderTarget();
         return true;
@@ -74,9 +77,9 @@ namespace {
 
     void CleanupDevice() {
         CleanupRenderTarget();
-        if (g_swapChain) { g_swapChain->Release(); g_swapChain = nullptr; }
-        if (g_context)   { g_context->Release();   g_context   = nullptr; }
-        if (g_device)    { g_device->Release();    g_device    = nullptr; }
+        g_swapChain.Reset();
+        g_context.Reset();
+        g_device.Reset();
     }
 
     LRESULT WINAPI WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -130,7 +133,7 @@ namespace {
 }
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
-    HANDLE mutex = CreateMutexW(nullptr, TRUE, L"JAAJClicker_SingleInstance");
+    const UniqueHandle mutex(CreateMutexW(nullptr, TRUE, L"JAAJClicker_SingleInstance"));
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         if (HWND existing = FindWindowW(kWindowClass, nullptr)) {
             ShowWindow(existing, SW_RESTORE);
@@ -175,8 +178,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     ImGui::GetIO().IniFilename = nullptr;
     const theme::Fonts fonts = theme::Apply(scale);
     ImGui_ImplWin32_Init(hwnd);
-    ImGui_ImplDX11_Init(g_device, g_context);
-    gui::Init(hwnd, g_device, g_context, scale, fonts);
+    ImGui_ImplDX11_Init(g_device.Get(), g_context.Get());
+    gui::Init(hwnd, g_device.Get(), g_context.Get(), scale, fonts);
 
     if (!input::Start())
         MessageBoxW(hwnd, L"Failed to install the keyboard/mouse hooks.", kWindowTitle, MB_ICONWARNING);
@@ -220,8 +223,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         gui::Render();
         ImGui::Render();
 
-        g_context->OMSetRenderTargets(1, &g_rtv, nullptr);
-        g_context->ClearRenderTargetView(g_rtv, clear);
+        g_context->OMSetRenderTargets(1, g_rtv.GetAddressOf(), nullptr);
+        g_context->ClearRenderTargetView(g_rtv.Get(), clear);
         ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
 
         const HRESULT hr = g_swapChain->Present(1, 0);
@@ -231,8 +234,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     state::running = false;
     input::Stop();
     gamelink::Stop();
-    leftClicker.Join();
-    rightClicker.Join();
+    leftClicker.Stop();
+    rightClicker.Stop();
     config::Save();
 
     gui::Shutdown();
@@ -242,7 +245,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     CleanupDevice();
     UnregisterClassW(kWindowClass, inst);
     timeEndPeriod(1);
-    ReleaseMutex(mutex);
-    CloseHandle(mutex);
+    ReleaseMutex(mutex.Get());
     return 0;
 }

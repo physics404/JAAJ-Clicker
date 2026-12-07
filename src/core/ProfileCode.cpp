@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iterator>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -67,7 +68,9 @@ namespace {
 
     constexpr int kHeightBit = static_cast<int>(std::size(kBoolFields));
 
-    uint16_t Checksum(const std::vector<uint8_t>& bytes) {
+    using Bytes = std::span<const uint8_t>;
+
+    uint16_t Checksum(Bytes bytes) {
         uint32_t hash = 2166136261u;
         for (uint8_t b : bytes) {
             hash ^= b;
@@ -83,7 +86,7 @@ namespace {
 
     class Reader {
     public:
-        explicit Reader(const std::vector<uint8_t>& bytes) : bytes_(bytes) {}
+        explicit Reader(Bytes bytes) : bytes_(bytes) {}
 
         bool U8(uint8_t& value) {
             if (pos_ >= bytes_.size()) return false;
@@ -101,8 +104,8 @@ namespace {
         bool AtEnd() const { return pos_ == bytes_.size(); }
 
     private:
-        const std::vector<uint8_t>& bytes_;
-        size_t                      pos_ = 0;
+        Bytes  bytes_;
+        size_t pos_ = 0;
     };
 
     std::string ToBase64(const std::vector<uint8_t>& bytes) {
@@ -179,8 +182,10 @@ namespace profilecode {
         const auto bytes = FromBase64(text.substr(std::size(kPrefix) - 1));
         if (!bytes || bytes->size() < 4) return std::nullopt;
 
-        std::vector<uint8_t> body(bytes->begin(), bytes->end() - 2);
-        const uint16_t stored = static_cast<uint16_t>((*bytes)[bytes->size() - 2] | ((*bytes)[bytes->size() - 1] << 8));
+        const Bytes    all(*bytes);
+        const Bytes    body    = all.first(all.size() - 2);
+        const Bytes    trailer = all.last(2);
+        const uint16_t stored  = static_cast<uint16_t>(trailer[0] | (trailer[1] << 8));
         if (stored != Checksum(body)) return std::nullopt;
 
         Reader  in(body);

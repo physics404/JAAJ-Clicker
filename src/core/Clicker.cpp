@@ -18,11 +18,13 @@ namespace {
 }
 
 void Clicker::Start() {
-    thread_ = std::thread(&Clicker::Run, this);
+    thread_ = std::jthread([this](std::stop_token stop) { Run(stop); });
 }
 
-void Clicker::Join() {
-    if (thread_.joinable()) thread_.join();
+void Clicker::Stop() {
+    if (!thread_.joinable()) return;
+    thread_.request_stop();
+    thread_.join();
 }
 
 bool Clicker::IsHeld() const {
@@ -84,7 +86,7 @@ void Clicker::PublishMeasuredCps(std::deque<double>& clicks) const {
     (IsLeft() ? state::leftMeasuredCps : state::rightMeasuredCps) = cps;
 }
 
-void Clicker::Run() {
+void Clicker::Run(std::stop_token stop) {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
 
     PreciseTimer                  timer;
@@ -101,7 +103,7 @@ void Clicker::Run() {
     double                        stoppedAt = -1e9;
     if (IsLeft()) tracker.emplace();
 
-    while (state::running) {
+    while (state::running && !stop.stop_requested()) {
         PublishMeasuredCps(recentClicks);
         const Settings s       = state::GetSettings();
         const bool     testing = IsTesting();

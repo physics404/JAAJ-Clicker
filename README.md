@@ -6,7 +6,7 @@
 
 # JAAJ Clicker
 
-An autoclicker for Minecraft 1.8.9.
+An autoclicker for Minecraft 1.7.10 and 1.8.9, made for the **Pit Classic** server, which allows autoclickers and hit delay fixes.
 
 It is a single `.exe` for Windows. There is nothing to install and no mod to add to your launcher.
 
@@ -20,7 +20,7 @@ It is a single `.exe` for Windows. There is nothing to install and no mod to add
   - **Hit reset**, right when the player you hit can take damage again;
   - **Counter**, right after you get hit.
 - **No gaps**: clicks never get slower than your min CPS, so you never leave an opening.
-- **No Hit Delay**: removes the 1.8 delay after a missed hit. It is always on, there is nothing to set.
+- **No Hit Delay**: removes the delay after a missed hit. It is always on, there is nothing to set.
 - **Jitter**, **Inventory** and **Break blocks** (under More in the left click card):
   - **Jitter**: small random aim movements while clicking;
   - **Inventory**: keeps left clicking in inventories and chests, with its own CPS, but never in the chat or the pause menu;
@@ -38,7 +38,7 @@ It is a single `.exe` for Windows. There is nothing to install and no mod to add
 
 ## How to use
 
-1. Start Minecraft 1.8.9.
+1. Start Minecraft 1.7.10 or 1.8.9, from any launcher.
 2. Start `JAAJ Clicker.exe`.
 3. Hold the left or right mouse button in game. The clicker clicks while the button is held.
 
@@ -62,7 +62,7 @@ The program is created at `build/Release/JAAJ Clicker.exe`.
 
 - No Hit Delay, Inventory, Items, Break blocks, the spike triggers and Fight stats need a small DLL loaded into the game. The clicker loads it by itself. Your antivirus may warn about it.
 - After updating the clicker, restart Minecraft so the game gets the new DLL.
-- Supported: Minecraft 1.8.9 vanilla, OptiFine and Forge, with 64-bit Java.
+- Supported: Minecraft 1.7.10 and 1.8.9 with 64-bit Java, from any launcher.
 - Use it only on servers that allow autoclickers.
 
 ## License

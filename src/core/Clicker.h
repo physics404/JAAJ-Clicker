@@ -4,6 +4,7 @@
 #include <deque>
 #include <optional>
 #include <random>
+#include <stop_token>
 #include <thread>
 
 #include "core/Rhythm.h"
@@ -15,13 +16,12 @@ enum class MouseButton { Left, Right };
 class Clicker {
 public:
     explicit Clicker(MouseButton button) : button_(button) {}
-    ~Clicker() { Join(); }
 
     void Start();
-    void Join();
+    void Stop();
 
 private:
-    void   Run();
+    void   Run(std::stop_token stop);
     bool   IsLeft() const { return button_ == MouseButton::Left; }
     bool   IsHeld() const;
     bool   IsTesting() const;
@@ -31,6 +31,6 @@ private:
     void   Post(HWND hwnd, bool down) const;
     void   PublishMeasuredCps(std::deque<double>& clicks) const;
 
-    MouseButton button_;
-    std::thread thread_;
+    MouseButton  button_;
+    std::jthread thread_;
 };
