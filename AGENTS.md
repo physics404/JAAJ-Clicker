@@ -1,6 +1,6 @@
 # JAAJ Clicker
 
-Autoclicker for Minecraft, built for the **Pit Classic** server (Minecraft 1.8.9, which allows autoclickers blatant and hit delay fixes). It works the same on 1.7.10, from any launcher. The menu and the clicking are external: a standalone Windows process that sends clicks to the game window from the outside. The only part that runs inside the game is the **payload**, a small DLL injected into `javaw.exe`. It removes the hit delay and reads game state: open screen, held item, crosshair target.
+Autoclicker for Minecraft 1.7.10 and 1.8.9, from any launcher, for servers that allow autoclickers and hit delay fixes. The menu and the clicking are external: a standalone Windows process that sends clicks to the game window from the outside. The only part that runs inside the game is the **payload**, a small DLL injected into `javaw.exe`. It removes the hit delay and reads game state: open screen, held item, crosshair target.
 
 ## Stack
 
@@ -53,7 +53,7 @@ src/
   ui/Strings.*        Every UI text, in English and French (`strings::T()` picks the table from `state::language`)
   ui/Theme.*          Ink palette, Nunito fonts, ImGui style
 resources/            app.rc (icon, embedded logo PNG, fonts, payload DLL, version info), resource.h
-assets/               logo.png (cropped, used by the UI), logo.ico, logo_original.png, fonts/
+assets/               logo.png (cropped, used by the UI), logo.ico, logo_original.png, fonts/, screenshots/ (README images, one per language)
 external/             Third-party code. Do not modify.
 ```
 
@@ -110,7 +110,7 @@ external/             Third-party code. Do not modify.
 - Every pixel size in the UI goes through `S(x)` (DPI scaling). Font sizes are CSS pixels: `FontPx(size)` multiplies by `theme::kFontEm` (1.364, Nunito's ascent + descent per em), because ImGui sizes a font by its full line height. `PushFont` takes `size * theme::kFontEm`. Colors come from `theme::`.
 - The window has a fixed client size of 760 × 620 (`kClientWidth`/`kClientHeight` in `main.cpp`). Each page scrolls inside its own child window.
 - One instance at a time (named mutex). Launching a second copy only focuses the first one.
-- `README.md` (English) and `README.fr.md` (French) are for players: short, simple, no technical details. Keep them in sync: when a feature is added, changed or removed, update the feature list of both. The French one uses the French UI labels from `Strings.cpp`.
+- `README.md` (English) and `README.fr.md` (French) are for players: short, simple, no technical details, in a casual tone that speaks to the player as "you" ("tu" in French). Features are short paragraphs in a few sections (Clicking, Spikes, Items and menus, Arena and profiles), with a list only where there is a real list (the spike triggers), no bold lead-ins and no slogans; facts and numbers from the app (500 ms, 20 CPS) instead of adjectives. A short Questions section follows; the build steps stay folded in a `<details>` block. Keep both in sync: when a feature is added, changed or removed, update both. The French one uses the French UI labels from `Strings.cpp`. The screenshots in `assets/screenshots/` are taken from a scratch copy (see Testing), one per language: the Clicker page with both columns on (under the intro), the Spikes page (in the Spikes section) and the Arena page after a click test (in the practice section; the graph needs a real held button, so the user does the test). Retake them when the page they show changes. Turn the columns on only while no Minecraft is running.
 - Version: `FILEVERSION`, `PRODUCTVERSION`, `FileVersion` and `ProductVersion` in `resources/app.rc` match the release tag (`vX.Y.Z`). The release asset is the exe renamed `JAAJ-Clicker.exe`.
 
 ## ImGui 1.93 API notes

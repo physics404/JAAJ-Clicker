@@ -4,49 +4,85 @@
 
 <p align="center"><b>English</b> · <a href="README.fr.md">Français</a></p>
 
+<p align="center"><a href="https://github.com/wheezaa/JAAJ-Clicker/releases/latest"><b>Download the latest version</b></a></p>
+
 # JAAJ Clicker
 
-An autoclicker for Minecraft 1.7.10 and 1.8.9, made for the **Pit Classic** server, which allows autoclickers and hit delay fixes.
+An autoclicker for Minecraft 1.7.10 and 1.8.9 PvP, on Windows. You hold the mouse button, it clicks at the CPS you set. It also removes the hit delay and can fire bursts right when your target can take damage again.
 
-It is a single `.exe` for Windows. There is nothing to install and no mod to add to your launcher.
+One `.exe`, nothing to install, no mod, any launcher.
 
-## Features
+<p align="center">
+  <img src="assets/screenshots/clicker-en.png" alt="Left click and right click cards, each with its CPS range, Spikes and item filters" width="560">
+</p>
 
-- **Left and right click**, each with its own CPS range. Values can be decimals, such as 20.5.
-- **Spikes** (left click): short bursts of faster clicks. Click Spikes to open its page, then pick a style (Light, Combo, Aggressive) or open Fine-tune: how fast (a few CPS above your max, or an exact CPS), how long, how smooth, how often and the pause between bursts. A preview shows a simulated fight with your settings.
-- **Spike triggers**: choose what starts a burst:
-  - **Random**, optionally only while you aim at a player;
-  - **Opener**, as soon as you aim at a player;
-  - **Hit reset**, right when the player you hit can take damage again;
-  - **Counter**, right after you get hit.
-- **No gaps**: clicks never get slower than your min CPS, so you never leave an opening.
-- **No Hit Delay**: removes the delay after a missed hit. It is always on, there is nothing to set.
-- **Jitter**, **Inventory** and **Break blocks** (under More in the left click card):
-  - **Jitter**: small random aim movements while clicking;
-  - **Inventory**: keeps left clicking in inventories and chests, with its own CPS, but never in the chat or the pause menu;
-  - **Break blocks**: holds the click instead of spamming when you aim at a block.
-- **Items**: pick items to make a click work only while you hold them. Left: swords, axes or empty hand. Right: blocks, fishing rod or projectiles. Nothing picked: any item works.
-- **Rod**: pick the Rod item on the right click to give the fishing rod its own, slower CPS.
-- **Safe items**: right click never spams bows, food, potions, buckets or ender pearls.
-- **Profiles**: save your own settings under a name, then switch between them from the menu at the top or with a key.
-- **Share profiles**: the Share button gives a code you can send to a friend. They paste it in Import, on the Settings tab.
-- **Live CPS**: each card shows the clicks really sent during the last second.
-- **Arena**: hold a mouse button on the click test to see your clicks as a graph, without Minecraft. A simulated player takes your hits: bursts show in orange, hits in green. Next to it, Fight stats show your real fights in Minecraft: hits, hit rate, time between hits, best combo and your latency, measured on your first hits.
-- **Keys**: one key per column turns it on or off, and one key switches to the next profile. Set them on the Settings tab. A key can only do one thing.
-- **English or French**: pick the language on the Settings tab.
-- **Game link**: the top bar shows if the clicker is connected to the game. Click it to see what to do when it is not.
+## Start
 
-## How to use
+1. Start Minecraft.
+2. Start `JAAJ-Clicker.exe`.
+3. Hold left or right click in game.
 
-1. Start Minecraft 1.7.10 or 1.8.9, from any launcher.
-2. Start `JAAJ Clicker.exe`.
-3. Hold the left or right mouse button in game. The clicker clicks while the button is held.
+Your settings save to `config.ini`, next to the exe.
 
-To type an exact value, click the number next to a slider (or double-click the slider), type it, then press Enter.
+## Clicking
 
-Settings are saved automatically in `config.ini`, next to the exe. With a profile selected, every change goes into that profile.
+Each mouse button has its own CPS range, with one decimal (20.5 works). Every click picks a CPS at random inside the range, and two clicks are never further apart than your min CPS allows, so the min is a real floor and you never leave a gap.
 
-## Build
+No Hit Delay is always on: in 1.8 a missed click blocks the next one for half a second, and the clicker cancels that wait.
+
+To type an exact value, click the number next to a slider.
+
+## Spikes
+
+In 1.8, a player you hit can't take damage again for 10 ticks, 500 ms. Spikes are short bursts of faster left clicks, placed where they count. Light, Combo and Aggressive are ready to use, and the preview plays a 5 second simulated fight with and without them, so you see how many hits they add.
+
+A burst can start:
+
+- at random every few seconds, or only while you aim at a player (Random)
+- when your crosshair lands on a player (Opener)
+- when the player you hit can take damage again, at 20 CPS or more (Hit reset)
+- right after you get hit (Counter)
+
+Hit reset uses your latency, measured on your first hits. Fine-tune sets the height, length, ramp, frequency and pause of the bursts.
+
+<p align="center">
+  <img src="assets/screenshots/spikes-en.png" alt="Spikes page: a 5 second simulated fight, bursts in orange, hits in green" width="560">
+</p>
+
+## Items and menus
+
+The clicker reads what you hold and which screen is open, through a small DLL it loads into the game.
+
+Pick items on a column and it only clicks with one of them in hand: swords, axes or empty hand on the left, blocks, fishing rod or projectiles on the right. The fishing rod can get its own, slower range. Right click never fires with a bow, food, a potion, a bucket or an ender pearl in hand, so nothing gets wasted.
+
+In inventories and chests, left click can keep going at its own speed (Inventory). In the chat and the pause menu, it always stops. With Break blocks on, aiming at a block holds the click so you mine normally. Jitter adds small random aim moves while you click. These three are under More, in the left click card.
+
+## Arena and profiles
+
+<p align="center">
+  <img src="assets/screenshots/arena-en.png" alt="Arena page: a click test graph with bursts and hits, next to the fight stats" width="560">
+</p>
+
+Hold a button on the click test to see your clicks against a simulated player: CPS line, bursts in orange, hits in green. Fight stats count your real fights in Minecraft: hits, hit rate, time between hits, best combo and latency.
+
+A profile keeps all your click settings under a name. Switch from the menu at the top or with a key. Share gives you a code, and a friend pastes it in Import to get the same settings. One key turns each click on or off, another moves to the next profile. The app is in English and French.
+
+## Questions
+
+**My antivirus flags it.**
+The clicker loads a small DLL into the game, and some antiviruses don't like that.
+
+**The dot at the top isn't green.**
+The clicker needs Minecraft 1.7.10 or 1.8.9 with 64-bit Java. Click the dot to see what's missing.
+
+**Something is off after an update.**
+Restart Minecraft so it loads the new DLL.
+
+**Where can I use it?**
+Anywhere, at your own risk.
+
+<details>
+<summary><b>Build it yourself</b></summary>
 
 You need Visual Studio 2022 Build Tools with the C++ workload.
 
@@ -56,14 +92,9 @@ $cmake = "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7
 & $cmake --build build --config Release
 ```
 
-The program is created at `build/Release/JAAJ Clicker.exe`.
+The program ends up in `build/Release/JAAJ Clicker.exe`.
 
-## Good to know
-
-- No Hit Delay, Inventory, Items, Break blocks, the spike triggers and Fight stats need a small DLL loaded into the game. The clicker loads it by itself. Your antivirus may warn about it.
-- After updating the clicker, restart Minecraft so the game gets the new DLL.
-- Supported: Minecraft 1.7.10 and 1.8.9 with 64-bit Java, from any launcher.
-- Use it only on servers that allow autoclickers.
+</details>
 
 ## License
 

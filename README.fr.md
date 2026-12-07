@@ -4,51 +4,87 @@
 
 <p align="center"><a href="README.md">English</a> · <b>Français</b></p>
 
+<p align="center"><a href="https://github.com/wheezaa/JAAJ-Clicker/releases/latest"><b>Télécharger la dernière version</b></a></p>
+
 # JAAJ Clicker
 
-Un autoclicker pour Minecraft 1.7.10 et 1.8.9, fait pour le serveur **Pit Classic**, qui autorise les autoclickers et les correctifs du hit delay.
+Un autoclicker pour le PvP en Minecraft 1.7.10 et 1.8.9, sur Windows. Tu maintiens le bouton de la souris, il clique au CPS que tu as choisi. Il supprime aussi le hit delay et peut lancer des rafales pile quand ta cible peut reprendre des dégâts.
 
-C'est un seul `.exe` pour Windows. Il n'y a rien à installer et aucun mod à ajouter à ton launcher.
+Un seul `.exe`, rien à installer, aucun mod, n'importe quel launcher.
 
-## Fonctions
+<p align="center">
+  <img src="assets/screenshots/clicker-fr.png" alt="Les cartes Clic gauche et Clic droit, chacune avec sa plage de CPS, les Spikes et les filtres d'objets" width="560">
+</p>
 
-- **Clic gauche et clic droit**, chacun avec sa plage de CPS. Les valeurs peuvent avoir une décimale, par exemple 20,5.
-- **Spikes** (clic gauche) : de courtes rafales de clics plus rapides. Clique sur Spikes pour ouvrir sa page, puis choisis un style (Léger, Combo, Agressif) ou ouvre Réglages fins : la vitesse (quelques CPS au-dessus de ton max, ou un CPS exact), la durée, la montée, la fréquence et la pause entre deux rafales. Un aperçu simule un combat avec tes réglages.
-- **Déclencheurs des spikes** : choisis ce qui lance une rafale :
-  - **Aléatoire**, éventuellement seulement quand tu vises un joueur ;
-  - **Ouverture**, dès que tu vises un joueur ;
-  - **Hit reset**, pile quand le joueur que tu as touché peut reprendre des dégâts ;
-  - **Riposte**, juste après avoir pris un coup.
-- **Aucun trou** : les clics ne descendent jamais sous ton CPS min, tu ne laisses jamais d'ouverture.
-- **No Hit Delay** : supprime le délai après un coup raté. Toujours actif, il n'y a rien à régler.
-- **Jitter**, **Inventaire** et **Casser les blocs** (sous Plus, dans la carte du clic gauche) :
-  - **Jitter** : petits mouvements de visée aléatoires pendant les clics ;
-  - **Inventaire** : continue le clic gauche dans les inventaires et les coffres, avec son propre CPS, mais jamais dans le chat ni le menu pause ;
-  - **Casser les blocs** : maintient le clic au lieu de spammer quand tu vises un bloc.
-- **Objets** : choisis des objets pour qu'un clic ne marche que quand tu les as en main. Gauche : épées, haches ou main vide. Droite : blocs, canne à pêche ou projectiles. Rien de choisi : tous les objets marchent.
-- **Canne** : choisis l'objet Canne sur le clic droit pour donner à la canne à pêche son propre CPS, plus lent.
-- **Objets protégés** : le clic droit ne spamme jamais les arcs, la nourriture, les potions, les seaux ni les ender pearls.
-- **Profils** : enregistre tes réglages sous un nom, puis passe de l'un à l'autre depuis le menu en haut ou avec une touche.
-- **Partage de profils** : le bouton Partager donne un code à envoyer à un ami. Il le colle dans Importer, dans l'onglet Paramètres.
-- **CPS en direct** : chaque carte affiche les clics vraiment envoyés pendant la dernière seconde.
-- **Arène** : maintiens un bouton de la souris sur le test de clic pour voir tes clics en graphique, sans Minecraft. Un joueur simulé encaisse tes coups : les rafales sont en orange, les coups en vert. À côté, les Stats de combat montrent tes vrais combats dans Minecraft : coups, précision, temps entre deux coups, meilleur combo et ta latence, mesurée sur tes premiers coups.
-- **Touches** : une touche par colonne l'active ou la coupe, et une touche passe au profil suivant. Règle-les dans l'onglet Paramètres. Une touche ne peut servir qu'à une chose.
-- **Français ou anglais** : choisis la langue dans l'onglet Paramètres.
-- **Connexion au jeu** : la barre du haut montre si le clicker est connecté au jeu. Clique dessus pour savoir quoi faire quand il ne l'est pas.
+## Démarrer
 
-## Utilisation
+1. Lance Minecraft.
+2. Lance `JAAJ-Clicker.exe`.
+3. Maintiens le clic gauche ou droit en jeu.
 
-1. Lance Minecraft 1.7.10 ou 1.8.9, depuis n’importe quel launcher.
-2. Lance `JAAJ Clicker.exe`.
-3. Maintiens le bouton gauche ou droit de la souris en jeu. Le clicker clique tant que le bouton est maintenu.
+Tes réglages s'enregistrent dans `config.ini`, à côté de l'exe.
 
-Pour taper une valeur exacte, clique sur le nombre à côté d'un slider (ou double-clique sur le slider), tape-la, puis appuie sur Entrée.
+## Les clics
 
-Les réglages sont enregistrés tout seuls dans `config.ini`, à côté de l'exe. Quand un profil est choisi, chaque changement va dans ce profil.
+Chaque bouton de la souris a sa plage de CPS, avec une décimale (20,5 marche). Chaque clic tire un CPS au hasard dans la plage, et deux clics ne sont jamais plus espacés que ton CPS min ne le permet : le min est un vrai plancher, tu ne laisses jamais de trou.
 
-## Compiler
+Le No Hit Delay est toujours actif : en 1.8, un clic raté bloque le suivant pendant une demi-seconde, et le clicker annule cette attente.
 
-Il faut Visual Studio 2022 Build Tools avec la charge de travail C++.
+Pour taper une valeur exacte, clique sur le nombre à côté d'un slider.
+
+## Les Spikes
+
+En 1.8, un joueur que tu touches ne peut plus prendre de dégâts pendant 10 ticks, soit 500 ms. Les Spikes sont de courtes rafales de clics gauches plus rapides, placées là où elles comptent. Léger, Combo et Agressif sont prêts à l'emploi, et l'aperçu joue un combat simulé de 5 secondes avec et sans, pour que tu voies combien de coups elles ajoutent.
+
+Une rafale peut partir :
+
+- au hasard toutes les quelques secondes, ou seulement quand tu vises un joueur (Aléatoire)
+- quand ton viseur arrive sur un joueur (Ouverture)
+- quand le joueur que tu as touché peut reprendre des dégâts, à 20 CPS ou plus (Hit reset)
+- juste après avoir pris un coup (Riposte)
+
+Le Hit reset se sert de ta latence, mesurée sur tes premiers coups. Réglages fins règle la hauteur, la durée, la montée, la fréquence et la pause des rafales.
+
+<p align="center">
+  <img src="assets/screenshots/spikes-fr.png" alt="La page Spikes : un combat simulé de 5 secondes, rafales en orange, coups en vert" width="560">
+</p>
+
+## Objets et menus
+
+Le clicker lit ce que tu tiens en main et l'écran ouvert, grâce à une petite DLL qu'il charge dans le jeu.
+
+Choisis des objets sur une colonne et elle ne clique qu'avec l'un d'eux en main : épées, haches ou main vide à gauche, blocs, canne à pêche ou projectiles à droite. La canne à pêche peut avoir sa propre plage, plus lente. Le clic droit ne part jamais avec un arc, de la nourriture, une potion, un seau ou une ender pearl en main, donc rien n'est gaspillé.
+
+Dans les inventaires et les coffres, le clic gauche peut continuer à sa propre vitesse (Inventaire). Dans le chat et le menu pause, il s'arrête toujours. Avec Casser les blocs, viser un bloc maintient le clic pour que tu mines normalement. Le Jitter ajoute de petits mouvements de visée aléatoires pendant les clics. Ces trois-là sont sous Plus, dans la carte du clic gauche.
+
+## Arène et profils
+
+<p align="center">
+  <img src="assets/screenshots/arena-fr.png" alt="La page Arène : le graphique d'un test de clic avec rafales et coups, à côté des stats de combat" width="560">
+</p>
+
+Maintiens un bouton sur le test de clic pour voir tes clics contre un joueur simulé : la courbe de CPS, les rafales en orange, les coups en vert. Les Stats de combat comptent tes vrais combats dans Minecraft : coups, précision, temps entre deux coups, meilleur combo et latence.
+
+Un profil garde tous tes réglages de clic sous un nom. Change de profil depuis le menu du haut ou avec une touche. Partager te donne un code, et ton pote le colle dans Importer pour avoir les mêmes réglages. Une touche active ou coupe chaque clic, une autre passe au profil suivant. L'appli est en français et en anglais.
+
+## Questions
+
+**Mon antivirus le signale.**
+Le clicker charge une petite DLL dans le jeu, et certains antivirus n'aiment pas ça.
+
+**Le point en haut n'est pas vert.**
+Le clicker a besoin de Minecraft 1.7.10 ou 1.8.9 avec Java 64 bits. Clique sur le point pour voir ce qui manque.
+
+**Un truc cloche après une mise à jour.**
+Relance Minecraft pour qu'il charge la nouvelle DLL.
+
+**Où je peux l'utiliser ?**
+Partout, à tes risques et périls.
+
+<details>
+<summary><b>Le compiler toi-même</b></summary>
+
+Il te faut Visual Studio 2022 Build Tools avec le C++ workload.
 
 ```powershell
 $cmake = "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
@@ -56,14 +92,9 @@ $cmake = "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7
 & $cmake --build build --config Release
 ```
 
-Le programme est créé dans `build/Release/JAAJ Clicker.exe`.
+Le programme arrive dans `build/Release/JAAJ Clicker.exe`.
 
-## Bon à savoir
-
-- No Hit Delay, Inventaire, Objets, Casser les blocs, les déclencheurs des spikes et les Stats de combat ont besoin d'une petite DLL chargée dans le jeu. Le clicker la charge tout seul. Ton antivirus peut afficher un avertissement.
-- Après une mise à jour du clicker, relance Minecraft pour que le jeu charge la nouvelle DLL.
-- Compatible : Minecraft 1.7.10 et 1.8.9 avec Java 64 bits, depuis n’importe quel launcher.
-- Utilise-le seulement sur les serveurs qui autorisent les autoclickers.
+</details>
 
 ## Licence
 
